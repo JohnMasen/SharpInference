@@ -17,8 +17,7 @@ public static class ExecutionPackageCompilation
     {
         var diagnostics = source.Validate();
         GraphValidation.ThrowIfErrors(diagnostics);
-        if (source.GetTarget() is { } requested &&
-            ExecutionImplementationSelector.Target(requested) != ExecutionImplementationSelector.Target(backend))
+        if (source.GetTarget() is { } requested && !selector.Policy.SupportsId(requested))
         {
             throw new InvalidDataException($"Package target '{requested}' does not match '{backend}'.");
         }
@@ -40,20 +39,15 @@ public static class ExecutionPackageCompilation
     }
 
     public static VmProgram Compile(
-        this ExecutionGraphPackage package, VmTarget target,
+        this ExecutionGraphPackage package, IExecutionBackendPolicy policy,
         IEnumerable<IInstructionCollectionProvider> providers, VmExecutionGraphEmitterOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentNullException.ThrowIfNull(providers);
         var collections = providers.ToArray();
         var source = package.Snapshot();
-        var backend = target switch
-        {
-            VmTarget.Cpu => "cpu-vm",
-            VmTarget.Direct3D12 => "d3d12-vm",
-            _ => throw new NotSupportedException($"Unsupported VM target '{target}'."),
-        };
-        Prepare(source, backend, new(collections));
-        return new VmExecutionGraphEmitter(target, collections).Emit(source, options);
+        ArgumentNullException.ThrowIfNull(policy);
+        Prepare(source, policy.Id, new(collections, policy));
+        return new VmExecutionGraphEmitter(policy, collections).Emit(source, options);
     }
 }

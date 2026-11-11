@@ -33,6 +33,7 @@ public sealed class VmInferenceEngine : IAsyncDisposable
     private readonly HashSet<VmInferenceSession> sessions = [];
     private readonly object gate = new();
     private Task? shutdown;
+    private IVmExecutionEnvironment? environment;
 
     private VmInferenceEngine(VmInferenceProgram prefill, VmInferenceProgram inference,
         VmResourceManager manager, VmEngine<Worker> queue, VmEngineOptions options)
@@ -64,6 +65,48 @@ public sealed class VmInferenceEngine : IAsyncDisposable
     public int MaximumPrefillTokens
     {
         get;
+    }
+
+    /// <summary>Transfers ownership of the supplied environment to an engine, including on construction failure.</summary>
+    public static ValueTask<VmInferenceEngine> CreateAsync(IVmCompiledArtifact artifact,
+        string inputSlot, string outputSlot, Action<VmSlot, IVmStorage> initializeGlobal,
+        VmEngineOptions options, IVmExecutionEnvironment? environment = null) =>
+        CreateAsync(artifact, artifact, inputSlot, outputSlot, initializeGlobal, options, environment);
+
+    public static async ValueTask<VmInferenceEngine> CreateAsync(
+        IVmCompiledArtifact prefill, IVmCompiledArtifact inference,
+        string inputSlot, string outputSlot, Action<VmSlot, IVmStorage> initializeGlobal,
+        VmEngineOptions options, IVmExecutionEnvironment? environment = null)
+    {
+        ArgumentNullException.ThrowIfNull(prefill);
+        ArgumentNullException.ThrowIfNull(inference);
+        var owned = environment ?? inference.CreateEnvironment()
+            ?? throw new InvalidOperationException("The backend returned no execution environment.");
+        try
+        {
+            if (prefill.Program.Target != inference.Program.Target)
+            {
+                throw new InvalidDataException("Prefill and inference artifacts require the same execution target.");
+            }
+            var engine = await CreateAsync(
+                new VmInferenceProgram(prefill.Program, inputSlot, outputSlot, () => owned.CreateExecutable(prefill)),
+                new VmInferenceProgram(inference.Program, inputSlot, outputSlot, () => owned.CreateExecutable(inference)),
+                initializeGlobal, options, owned.Allocate).ConfigureAwait(false);
+            engine.environment = owned;
+            return engine;
+        }
+        catch (Exception error)
+        {
+            try
+            {
+                owned.Dispose();
+            }
+            catch (Exception cleanup)
+            {
+                throw new AggregateException("Engine construction and backend environment cleanup failed.", error, cleanup);
+            }
+            throw;
+        }
     }
 
     /// <summary>Creates owned resources and worker pools, releasing partially created resources on failure.</summary>
@@ -118,9 +161,10 @@ public sealed class VmInferenceEngine : IAsyncDisposable
                         throw new InvalidDataException("The executable and resource program do not match.");
                     }
 
-                    if (component.Program.Target == VmTarget.Direct3D12 && executable is not IVmTaskExecutable)
+                    if (component.Program.Definitions.Any(definition => definition.Kind == VmDefinitionKind.Kernel) &&
+                        executable is not IVmTaskExecutable)
                     {
-                        throw new NotSupportedException("GPU inference requires queued-task execution support.");
+                        throw new NotSupportedException("Dispatched inference requires queued-task execution support.");
                     }
 
                     return new Worker(bindings, executable, component.InputSlot, component.OutputSlot);
@@ -377,6 +421,14 @@ public sealed class VmInferenceEngine : IAsyncDisposable
         try
         {
             manager.Dispose();
+        }
+        catch (Exception error)
+        {
+            (errors ??= []).Add(error);
+        }
+        try
+        {
+            environment?.Dispose();
         }
         catch (Exception error)
         {

@@ -78,7 +78,9 @@ public sealed class PortableTransformerInstructionTests
         ];
         foreach (var instruction in providers.SelectMany(provider => provider.EnumerateInstructions()))
         {
-            var recorder = new SourceInstructionRecorder(instruction.Target);
+            var recorder = instruction.Target == ExecutionTarget.Direct3D12
+                ? SharpInference.Backends.D3D12Vm.D3D12VmCompiler.CreateRecorder()
+                : new SourceInstructionRecorder(instruction.Target);
             instruction.Invoke(recorder, Parameters(instruction),
                 new PrecisionRequirement(ElementType.Float32, ElementType.Float32));
             Assert.False(string.IsNullOrWhiteSpace(Assert.Single(recorder.Recordings).Source));

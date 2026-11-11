@@ -29,7 +29,7 @@ public sealed class InstructionOptimizationCapability
     /// <summary>Creates and validates a consistent tier-one implementation and fusion contract.</summary>
     /// <param name="collectionId">The identity of the collection providing this implementation.</param>
     /// <param name="name">The registered tier-one pointwise instruction name.</param>
-    /// <param name="target">The CPU or Direct3D12 VM execution backend.</param>
+    /// <param name="target">The execution architecture identity supplied by the backend.</param>
     /// <param name="configuration">The selected implementation configuration, or null for the default implementation.</param>
     /// <param name="implementationFingerprint">The implementation identity used to match trusted measurements.</param>
     /// <param name="benefits">The categories of optimization benefit offered by the implementation.</param>

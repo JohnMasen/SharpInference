@@ -41,8 +41,10 @@ public sealed class D3D12VmKernel
 /// Import validates hashes, kernel membership and index contracts without IC providers or DXC.
 /// Checksums detect corruption; they are not a signature or a trust boundary.
 /// </summary>
-public sealed class D3D12VmArtifact
+public sealed class D3D12VmArtifact : IVmCompiledArtifact
 {
+    public IVmExecutionEnvironment CreateEnvironment() => new D3D12VmExecutionEnvironment();
+
     /// <summary>Identifies the raw-UAV instruction and precision contract required by this artifact format.</summary>
     public const string Abi = "SharpInference.D3D12Vm.raw-uav.ic-precision.v3";
     internal D3D12VmArtifact(VmProgram program, D3D12VmCompilerOptions options, IEnumerable<D3D12VmKernel> kernels,
@@ -176,6 +178,10 @@ public sealed class D3D12VmArtifact
         var xml = Read(zip, "program.xml");
         Verify(xml, manifest.ProgramHash);
         var program = VmProgramXml.Deserialize(Encoding.UTF8.GetString(xml));
+        if (program.Target != VmTarget.Direct3D12)
+        {
+            throw new InvalidDataException("D3D12 artifact contains a different execution target; recompile legacy artifacts.");
+        }
         var contractsXml = Read(zip, "contracts.xml");
         Verify(contractsXml, manifest.ContractsHash);
         var contracts = VmProgramXml.Deserialize(Encoding.UTF8.GetString(contractsXml));
@@ -188,6 +194,8 @@ public sealed class D3D12VmArtifact
 
         var kernelsInProgram = program.Definitions.Where(definition => definition.Kind == VmDefinitionKind.Kernel)
             .Select(definition => definition.Id).ToHashSet(StringComparer.Ordinal);
+        VmGpuLaunchContracts.Validate(program, program.Definitions.ToDictionary(definition => definition.Id, StringComparer.Ordinal));
+        VmGpuLaunchContracts.Validate(contracts, contracts.Definitions.ToDictionary(definition => definition.Id, StringComparer.Ordinal));
         if (manifest.Modules.Length != kernelsInProgram.Count ||
             !kernelsInProgram.SetEquals(manifest.Modules.Select(module => module.Definition)))
         {

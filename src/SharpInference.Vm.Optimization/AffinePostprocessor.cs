@@ -7,7 +7,8 @@ using SharpInference.Vm.Optimization.GraphHelper;
 namespace SharpInference.Vm.Optimization;
 
 /// <summary>Fuses private, nonaliasing FP32 matrix-multiply/bias-add pairs when a registered T1 implementation adapts.</summary>
-public sealed class AffinePostprocessor(IEnumerable<IInstructionCollectionProvider> providers) : IExecutionGraphPostprocessor
+public sealed class AffinePostprocessor(
+    IEnumerable<IInstructionCollectionProvider> providers, IExecutionBackendPolicy policy) : IExecutionGraphPostprocessor
 {
     private readonly InstructionRegistry registry = new(providers);
     private static readonly PrecisionRequirement Float32 = new(ElementType.Float32, ElementType.Float32);
@@ -19,7 +20,11 @@ public sealed class AffinePostprocessor(IEnumerable<IInstructionCollectionProvid
         ArgumentNullException.ThrowIfNull(package);
         ArgumentNullException.ThrowIfNull(context);
         GraphValidation.ThrowIfErrors(package.ValidateStructure());
-        var target = ExecutionImplementationSelector.Target(context.Compilation.Backend);
+        if (!policy.SupportsId(context.Compilation.Backend))
+        {
+            throw new InvalidDataException($"Optimizer backend does not match '{context.Compilation.Backend}'.");
+        }
+        var target = new ExecutionTarget(policy.Target.Architecture);
         var mappings = registry.QueryGraphInstructionBindings();
         var instructions = registry.QueryInstructionCollection().Any(collection =>
             collection.Id == TierOneAffineOperations.CollectionFloat32 && collection.Architecture == target)
@@ -160,11 +165,8 @@ public sealed class AffinePostprocessor(IEnumerable<IInstructionCollectionProvid
                     var mapping = mappings.SingleOrDefault(mapping => mapping.Target == target &&
                         mapping.Operation == TierOneAffineOperations.Affine &&
                         mapping.CollectionId == instruction.CollectionId && mapping.InstructionName == instruction.Name);
-                    var dispatch = target == ExecutionTarget.Direct3D12
-                        ? mapping?.Dispatch?.Invoke(new(tensors, multiply.Attributes)) ??
-                            new ExecutionDispatch(64, 1, 1, checked((uint)((tensors["output"].Dimensions
-                                .Aggregate(1UL, (count, dimension) => checked(count * (ulong)dimension)) + 63) / 64)), 1, 1)
-                        : null;
+                    var dispatch = policy.SelectDispatch(multiply, tensors, mapping);
+                    policy.ValidateDispatch(dispatch, add.Id);
                     result = ExecutionGraphRewriter.FuseNodesToOperation(result, graph.Id, [multiply.Id, add.Id],
                         add.Id, TierOneAffineOperations.Affine, bindings,
                         new(instruction.CollectionId, instruction.Name, target, signature.Precision, dispatch));

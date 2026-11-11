@@ -83,6 +83,7 @@ public static class ExecutionGraphPackageXml
                     new XAttribute("target", implementation.Target),
                     new XAttribute("arithmetic", implementation.Precision.ArithmeticType),
                     new XAttribute("accumulator", implementation.Precision.AccumulatorType),
+                    Optional("implementationId", implementation.ImplementationId),
                     implementation.Dispatch is { } dispatch
                         ? new XElement("Dispatch", new XAttribute("threadsX", dispatch.ThreadsX),
                             new XAttribute("threadsY", dispatch.ThreadsY), new XAttribute("threadsZ", dispatch.ThreadsZ),
@@ -107,7 +108,7 @@ public static class ExecutionGraphPackageXml
                     throw new InvalidDataException("An implementation belongs to an execution operation.");
                 }
 
-                Check(implementation, "Implementation", "collection", "instruction", "target", "arithmetic", "accumulator");
+                Check(implementation, "Implementation", "collection", "instruction", "target", "arithmetic", "accumulator", "implementationId");
                 DefinitionChildren(implementation, "Dispatch");
                 if (!Guid.TryParse(Required(implementation, "collection"), out var collection))
                 {
@@ -118,7 +119,7 @@ public static class ExecutionGraphPackageXml
                     new ExecutionTarget(Required(implementation, "target")),
                     new ExecutionPrecision(DefinitionEnumValue<ElementType>(implementation, "arithmetic"),
                         DefinitionEnumValue<ElementType>(implementation, "accumulator")),
-                    ReadDispatch(OptionalChild(implementation, "Dispatch")));
+                    ReadDispatch(OptionalChild(implementation, "Dispatch")), (string?)implementation.Attribute("implementationId"));
             }
 
             if (OptionalChild(element, "Sources") is { } sources)

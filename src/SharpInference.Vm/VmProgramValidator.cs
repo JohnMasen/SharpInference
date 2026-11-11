@@ -15,7 +15,7 @@ public static class VmProgramValidator
         ArgumentNullException.ThrowIfNull(program);
         RequireName(program.Name, "program");
         RequireName(program.Abi, "ABI");
-        if (!Enum.IsDefined(program.Target))
+        if (string.IsNullOrWhiteSpace(program.Target.Architecture))
         {
             Fail("Invalid program target.");
         }
@@ -66,9 +66,9 @@ public static class VmProgramValidator
 
             if (definition.Kind == VmDefinitionKind.Kernel)
             {
-                if (program.Target != VmTarget.Direct3D12 || definition.Threads is null)
+                if (definition.Threads is null)
                 {
-                    Fail($"Kernel '{definition.Id}' requires Direct3D12 and a thread group.");
+                    Fail($"Kernel '{definition.Id}' requires a thread group.");
                 }
 
                 ValidateGrid(definition.Threads!, threads: true);
@@ -119,11 +119,7 @@ public static class VmProgramValidator
                         }
 
                         if (operation.ExecutionConfiguration is { } configuration &&
-                            (configuration is not (SharpInference.Instructions.CpuInstructionExecutionConfiguration or
-                                SharpInference.Instructions.D3D12InstructionExecutionConfiguration) ||
-                            configuration.Target != (program.Target == VmTarget.Cpu
-                                ? ExecutionTarget.Cpu
-                                : ExecutionTarget.Direct3D12)))
+                            configuration.Target.Architecture != program.Target.Architecture)
                         {
                             Fail($"Node '{node.Id}' has an incompatible execution configuration.");
                         }
@@ -178,8 +174,7 @@ public static class VmProgramValidator
                     case VmCall call:
                         var callee = Resolve(definitions, call.Definition);
                         var valid = definition.Kind == VmDefinitionKind.Orchestration
-                            ? callee.Kind == VmDefinitionKind.Orchestration ||
-                              program.Target == VmTarget.Cpu && callee.Kind == VmDefinitionKind.Function
+                            ? callee.Kind is VmDefinitionKind.Orchestration or VmDefinitionKind.Function
                             : callee.Kind == VmDefinitionKind.Function;
                         if (!valid)
                         {
@@ -191,8 +186,7 @@ public static class VmProgramValidator
                                 pair => (pair.Value.Tensor, pair.Value.Access), StringComparer.Ordinal));
                         break;
                     case VmDispatch dispatch:
-                        if (program.Target != VmTarget.Direct3D12 ||
-                            definition.Kind != VmDefinitionKind.Orchestration)
+                        if (definition.Kind != VmDefinitionKind.Orchestration)
                         {
                             Fail($"Dispatch '{node.Id}' requires GPU orchestration.");
                         }
@@ -209,8 +203,7 @@ public static class VmProgramValidator
                                 pair => (pair.Value.Tensor, pair.Value.Access), StringComparer.Ordinal));
                         break;
                     case VmBarrier barrier:
-                        if (program.Target != VmTarget.Direct3D12 ||
-                            definition.Kind != VmDefinitionKind.Orchestration || barrier.Resources.Count == 0 ||
+                        if (definition.Kind != VmDefinitionKind.Orchestration || barrier.Resources.Count == 0 ||
                             barrier.Resources.Distinct(StringComparer.Ordinal).Count() != barrier.Resources.Count ||
                             barrier.Resources.Any(resource => !parameters.TryGetValue(resource, out var parameter) ||
                                 parameter.Access != VmAccess.ReadWrite))
@@ -227,7 +220,6 @@ public static class VmProgramValidator
             }
         }
         ValidateCalls(definitions);
-        VmGpuLaunchContracts.Validate(program, definitions);
         foreach (var entry in entries.Values)
         {
             var definition = Resolve(definitions, entry.Definition);
@@ -273,12 +265,9 @@ public static class VmProgramValidator
 
     private static void ValidateGrid(VmThreadGroup grid, bool threads)
     {
-        if (grid is null || grid.X == 0 || grid.Y == 0 || grid.Z == 0 ||
-            (threads ? grid.X > 1024 || grid.Y > 1024 || grid.Z > 64 ||
-                (ulong)grid.X * grid.Y * grid.Z > 1024 :
-                grid.X > 65535 || grid.Y > 65535 || grid.Z > 65535))
+        if (grid is null || grid.X == 0 || grid.Y == 0 || grid.Z == 0)
         {
-            Fail(threads ? "Invalid D3D12 thread group." : "Invalid D3D12 dispatch dimensions.");
+            Fail(threads ? "Invalid thread group." : "Invalid dispatch dimensions.");
         }
     }
 

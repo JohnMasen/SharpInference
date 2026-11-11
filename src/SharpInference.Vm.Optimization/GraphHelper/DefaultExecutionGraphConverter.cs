@@ -9,11 +9,13 @@ namespace SharpInference.Vm.Optimization.GraphHelper;
 public sealed class DefaultExecutionGraphConverter : IExecutionGraphConverter
 {
     private readonly IReadOnlyList<IInstructionCollectionProvider> providers;
+    private readonly IExecutionBackendPolicy policy;
 
-    public DefaultExecutionGraphConverter(IEnumerable<IInstructionCollectionProvider> providers)
+    public DefaultExecutionGraphConverter(IEnumerable<IInstructionCollectionProvider> providers, IExecutionBackendPolicy policy)
     {
         ArgumentNullException.ThrowIfNull(providers);
         this.providers = providers.ToArray();
+        this.policy = policy ?? throw new ArgumentNullException(nameof(policy));
     }
 
     public ExecutionGraphPackage Convert(
@@ -80,7 +82,7 @@ public sealed class DefaultExecutionGraphConverter : IExecutionGraphConverter
             graph.GraphFlow.AddRange(analysis.Dependencies);
             result.Add(graph);
         }
-        new ExecutionImplementationSelector(providers).Select(result, context.Backend);
+        new ExecutionImplementationSelector(providers, policy).Select(result, context.Backend);
         GraphValidation.ThrowIfErrors(result.Validate());
         return result;
     }

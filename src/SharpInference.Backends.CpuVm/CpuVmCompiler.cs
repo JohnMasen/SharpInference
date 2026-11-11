@@ -118,8 +118,10 @@ public sealed class CpuVmCompiler
 }
 
 /// <summary>Contains a CPU VM program, generated source, binding metadata, and optional compiled assembly.</summary>
-public sealed class CpuVmCompiledArtifact
+public sealed class CpuVmCompiledArtifact : IVmCompiledArtifact
 {
+    public IVmExecutionEnvironment CreateEnvironment() => new CpuVmExecutionEnvironment();
+
     /// <summary>Identifies the generated CPU code contract included in program compatibility hashes.</summary>
     public const string SourceAbi = "cpu-vm-ic-precision-v4";
     internal IReadOnlyList<System.Reflection.Assembly> References

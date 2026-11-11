@@ -16,6 +16,14 @@ public enum Phi4Adapter
 /// <summary>Owns the text, multimodal, and adapter GGUF files and tokenizer of a Phi-4 model package.</summary>
 public sealed class Phi4ModelPackage : IDisposable
 {
+    internal static IReadOnlyList<string> FileNames { get; } = Array.AsReadOnly(new[]
+    {
+        "Phi-4-multimodal-text-f16.gguf",
+        "Phi-4-multimodal-omni-f16.gguf",
+        "Phi-4-multimodal-vision-lora-f16.gguf",
+        "Phi-4-multimodal-speech-lora-f16.gguf",
+        "tokenizer.json",
+    });
     private bool disposed;
 
     private Phi4ModelPackage(
@@ -70,14 +78,7 @@ public sealed class Phi4ModelPackage : IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         directory = Path.GetFullPath(directory);
-        var paths = new[]
-        {
-            Path.Combine(directory, "Phi-4-multimodal-text-f16.gguf"),
-            Path.Combine(directory, "Phi-4-multimodal-omni-f16.gguf"),
-            Path.Combine(directory, "Phi-4-multimodal-vision-lora-f16.gguf"),
-            Path.Combine(directory, "Phi-4-multimodal-speech-lora-f16.gguf"),
-            Path.Combine(directory, "tokenizer.json"),
-        };
+        var paths = FileNames.Select(name => Path.Combine(directory, name)).ToArray();
         foreach (var path in paths)
         {
             if (!File.Exists(path))

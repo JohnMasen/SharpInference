@@ -29,6 +29,12 @@ public sealed class D3D12VmCompiler
     /// <summary>Gets the registry of instruction collections supplied to this compiler.</summary>
     public IInstructionCollectionProvider InstructionCollections => registry;
 
+    public static SourceInstructionRecorder CreateRecorder() => new(ExecutionTarget.Direct3D12, synchronization => synchronization switch
+    {
+        InstructionSynchronization.GroupMemoryBarrier => "GroupMemoryBarrierWithGroupSync();",
+        _ => throw new NotSupportedException($"Unsupported HLSL synchronization '{synchronization}'."),
+    });
+
     /// <summary>Validates a Direct3D12 VM program and compiles one HLSL and DXIL module per explicit kernel.</summary>
     /// <param name="program">The VM program whose definitions, slots, and entries are compiled or bound.</param>
     /// <param name="options">Compilation settings, or null to use the default settings.</param>
@@ -58,6 +64,7 @@ public sealed class D3D12VmCompiler
         }
 
         program = VmInstructionContracts.Bind(program, registry);
+        VmGpuLaunchContracts.Validate(program, program.Definitions.ToDictionary(definition => definition.Id, StringComparer.Ordinal));
         foreach (var slot in program.Slots)
         {
             if (slot.Tensor.ByteLength > int.MaxValue)
@@ -179,7 +186,7 @@ public sealed class D3D12VmCompiler
     {
         var instruction = registry.Resolve(op.InstructionCollectionId, op.InstructionName, ExecutionTarget.Direct3D12);
         var args = VmInstructionParameters.Create(op, parameters.Values.Select(value => value.p).ToArray(), p => (parameters[p.Name].Name, parameters[p.Name].Name + "o"));
-        var recorder = new SourceInstructionRecorder(ExecutionTarget.Direct3D12);
+        var recorder = CreateRecorder();
         instruction.Invoke(recorder, args, op.Precision, op.ExecutionConfiguration);
         foreach (var helper in recorder.Helpers)
         {

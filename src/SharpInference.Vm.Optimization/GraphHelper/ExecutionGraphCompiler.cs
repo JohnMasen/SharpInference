@@ -14,13 +14,15 @@ public sealed class ExecutionGraphCompiler
 
     public ExecutionGraphCompiler(
         IEnumerable<IInstructionCollectionProvider> providers,
+        IExecutionBackendPolicy policy,
         IEnumerable<IExecutionGraphPostprocessor>? postprocessors = null,
         IExecutionGraphConverter? converter = null)
     {
         ArgumentNullException.ThrowIfNull(providers);
         var registry = new InstructionRegistry(providers);
-        this.converter = converter ?? new DefaultExecutionGraphConverter([registry]);
-        selector = new([registry]);
+        ArgumentNullException.ThrowIfNull(policy);
+        this.converter = converter ?? new DefaultExecutionGraphConverter([registry], policy);
+        selector = new([registry], policy);
         this.postprocessors = postprocessors?.ToArray() ?? [];
         if (this.postprocessors.Any(processor => processor is null || string.IsNullOrWhiteSpace(processor.Name)))
         {

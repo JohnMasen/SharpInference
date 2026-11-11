@@ -3,7 +3,7 @@ using System.Text;
 namespace SharpInference.Instructions.D3D12;
 
 internal sealed class GpuTierOneInstruction(string name)
-    : TierOnePointwiseInstruction(name, new D3D12InstructionExecutionConfiguration(new("register-pointwise")))
+    : TierOnePointwiseInstruction(name, new InstructionExecutionConfiguration(SharpInference.Graphs.Execution.ExecutionTarget.Direct3D12, new("register-pointwise")))
 {
     protected override InstructionRecording Generate(InstructionParameter[] parameters)
     {

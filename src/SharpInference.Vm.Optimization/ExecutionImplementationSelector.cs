@@ -6,9 +6,11 @@ using ComputationGraph = SharpInference.Graphs.Graph;
 namespace SharpInference.Vm.Optimization;
 
 /// <summary>Resolves graph operations to installed implementations before VM emission.</summary>
-public sealed class ExecutionImplementationSelector(IEnumerable<IInstructionCollectionProvider> providers)
+public sealed class ExecutionImplementationSelector(
+    IEnumerable<IInstructionCollectionProvider> providers, IExecutionBackendPolicy policy)
 {
     private readonly InstructionRegistry registry = new(providers);
+    public IExecutionBackendPolicy Policy { get; } = policy ?? throw new ArgumentNullException(nameof(policy));
 
     public void Select(ExecutionGraphPackage package, string backend)
     {
@@ -24,7 +26,11 @@ public sealed class ExecutionImplementationSelector(IEnumerable<IInstructionColl
     {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentException.ThrowIfNullOrWhiteSpace(backend);
-        var target = Target(backend);
+        if (!Policy.SupportsId(backend))
+        {
+            throw new InvalidDataException($"Backend '{backend}' does not match policy '{Policy.Id}'.");
+        }
+        var target = new ExecutionTarget(Policy.Target.Architecture);
         var index = package.ToDictionary(graph => graph.Id, graph => (ComputationGraph)graph, StringComparer.Ordinal);
         var mappings = registry.QueryGraphInstructionBindings().Where(binding => binding.Target == target)
             .ToDictionary(binding => binding.Operation);
@@ -57,7 +63,9 @@ public sealed class ExecutionImplementationSelector(IEnumerable<IInstructionColl
 
                     var instruction = registry.Resolve(selected.CollectionId, selected.InstructionName, target);
                     var signature = instruction.Adapt(parameters, operation.Precision ??
-                        new(selected.Precision.ArithmeticType, selected.Precision.AccumulatorType));
+                        new(selected.Precision.ArithmeticType, selected.Precision.AccumulatorType),
+                        selected.ImplementationId is { } implementationId
+                            ? new(target, new(implementationId)) : null);
                     if (signature.Precision != selected.Precision)
                     {
                         throw new InvalidDataException($"Implementation precision conflicts with '{graph.Id}/{operation.Id}'.");
@@ -68,12 +76,7 @@ public sealed class ExecutionImplementationSelector(IEnumerable<IInstructionColl
                         throw new InvalidDataException($"Implementation access or parameter contracts conflict with '{graph.Id}/{operation.Id}'.");
                     }
 
-                    if (target == ExecutionTarget.Direct3D12 && selected.Dispatch is null)
-                    {
-                        throw new InvalidDataException($"GPU operation '{graph.Id}/{operation.Id}' requires a dispatch configuration.");
-                    }
-
-                    ValidateDispatch(selected.Dispatch, operation.Id);
+                    Policy.ValidateDispatch(selected.Dispatch, operation.Id);
                     continue;
                 }
                 if (!select)
@@ -104,10 +107,8 @@ public sealed class ExecutionImplementationSelector(IEnumerable<IInstructionColl
                         var requirement = operation.Precision ?? new PrecisionRequirement(
                             matching[0].Precision.ArithmeticType, matching[0].Precision.AccumulatorType);
                         var signature = instruction.Adapt(parameters, requirement);
-                        var dispatch = target == ExecutionTarget.Direct3D12
-                            ? mapping?.Dispatch?.Invoke(new(tensors, operation.Attributes)) ?? DefaultDispatch(operation, tensors)
-                            : null;
-                        ValidateDispatch(dispatch, operation.Id);
+                        var dispatch = Policy.SelectDispatch(operation, tensors, mapping);
+                        Policy.ValidateDispatch(dispatch, operation.Id);
                         operation.SelectedImplementation = new(
                             instruction.CollectionId, instruction.Name, target, signature.Precision, dispatch);
                         break;
@@ -131,39 +132,4 @@ public sealed class ExecutionImplementationSelector(IEnumerable<IInstructionColl
         }
     }
 
-    internal static ExecutionTarget Target(string backend) => backend switch
-    {
-        "cpu-vm" or "cpu" or "cpu.managed" => ExecutionTarget.Cpu,
-        "d3d12-vm" or "d3d12" or "direct3d12" => ExecutionTarget.Direct3D12,
-        _ => throw new NotSupportedException($"Unsupported execution backend '{backend}'."),
-    };
-
-    private static ExecutionDispatch DefaultDispatch(
-        ExecutionOperation operation, IReadOnlyDictionary<string, TensorDescriptor> tensors)
-    {
-        var outputs = operation.Bindings.Where(binding => binding.Access != ResourceAccess.Read)
-            .Select(binding => tensors[binding.SourceProperty]).ToArray();
-        if (outputs.Length == 0)
-        {
-            throw new InvalidDataException($"GPU operation '{operation.Id}' requires an explicit dispatch for a read-only operation.");
-        }
-
-        var count = outputs.Max(tensor => tensor.Dimensions.Aggregate(1UL, (size, dimension) => checked(size * (ulong)dimension)));
-        return new(64, 1, 1, checked((uint)((count + 63) / 64)), 1, 1);
-    }
-
-    private static void ValidateDispatch(ExecutionDispatch? dispatch, string operation)
-    {
-        if (dispatch is null)
-        {
-            return;
-        }
-
-        if (dispatch.ThreadsX is 0 or > 1024 || dispatch.ThreadsY is 0 or > 1024 ||
-            dispatch.ThreadsZ is 0 or > 64 || (ulong)dispatch.ThreadsX * dispatch.ThreadsY * dispatch.ThreadsZ > 1024 ||
-            dispatch.GroupsX is 0 or > 65535 || dispatch.GroupsY is 0 or > 65535 || dispatch.GroupsZ is 0 or > 65535)
-        {
-            throw new InvalidDataException($"Invalid GPU dispatch for '{operation}'.");
-        }
-    }
 }

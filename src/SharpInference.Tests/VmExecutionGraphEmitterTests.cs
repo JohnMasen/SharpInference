@@ -30,8 +30,8 @@ public sealed class VmExecutionGraphEmitterTests
         var call = root.Call("invoke", child);
         call.Bind("input", input, ResourceAccess.Read).Bind("output", middle, ResourceAccess.Write);
         IInstructionCollectionProvider[] providers = [new CpuFloat32InstructionCollection()];
-        var package = new DefaultExecutionGraphConverter(providers).Convert(new(root, child), new("test", "cpu-vm"));
-        var program = new VmExecutionGraphEmitter(VmTarget.Cpu, providers).Emit(package);
+        var package = new TestExecutionGraphConverter(providers).Convert(new(root, child), new("test", "cpu-vm"));
+        var program = new VmExecutionGraphEmitter(TestBackendPolicies.For(VmTarget.Cpu), providers).Emit(package);
         var main = program.Definitions.Single(definition => definition.Id == "graph.main");
         Assert.Equal(["invoke", "finish"], main.Nodes.Select(node => node.Id));
         var vmCall = Assert.IsType<VmCall>(main.Nodes[0].Instruction);
@@ -45,8 +45,8 @@ public sealed class VmExecutionGraphEmitterTests
     public void D3D12EmitterProducesSelectedKernelDispatchBarrierAndCompilableSource()
     {
         IInstructionCollectionProvider[] providers = [new GpuFloat32InstructionCollection()];
-        var package = new DefaultExecutionGraphConverter(providers).Convert(new(CopyGraph("main")), new("test", "d3d12-vm"));
-        var program = new VmExecutionGraphEmitter(VmTarget.Direct3D12, providers).Emit(package);
+        var package = new TestExecutionGraphConverter(providers).Convert(new(CopyGraph("main")), new("test", "d3d12-vm"));
+        var program = new VmExecutionGraphEmitter(TestBackendPolicies.For(VmTarget.Direct3D12), providers).Emit(package);
         Assert.NotNull(Assert.Single(program.Definitions, definition => definition.Kind == VmDefinitionKind.Kernel).Threads);
         var main = program.Definitions.Single(definition => definition.Kind == VmDefinitionKind.Orchestration);
         Assert.IsType<VmDispatch>(main.Nodes[0].Instruction);
@@ -58,9 +58,9 @@ public sealed class VmExecutionGraphEmitterTests
     public void EmitterRejectsMissingSelectedImplementationRatherThanSelectingIt()
     {
         IInstructionCollectionProvider[] providers = [new CpuFloat32InstructionCollection()];
-        var package = new DefaultExecutionGraphConverter(providers).Convert(new(CopyGraph("main")), new("test", "cpu-vm"));
+        var package = new TestExecutionGraphConverter(providers).Convert(new(CopyGraph("main")), new("test", "cpu-vm"));
         Assert.IsType<ExecutionOperation>(package.MainGraph!.Actions[0]).SelectedImplementation = null;
-        Assert.Throws<InvalidDataException>(() => new VmExecutionGraphEmitter(VmTarget.Cpu, providers).Emit(package));
+        Assert.Throws<InvalidDataException>(() => new VmExecutionGraphEmitter(TestBackendPolicies.For(VmTarget.Cpu), providers).Emit(package));
     }
 
     private static LogicalGraph CopyGraph(string id)

@@ -95,7 +95,7 @@ public sealed record SourceOrigin(string Document, string Graph, string Node);
 
 public sealed record ExecutionImplementation(
     Guid CollectionId, string InstructionName, ExecutionTarget Target,
-    ExecutionPrecision Precision, ExecutionDispatch? Dispatch = null);
+    ExecutionPrecision Precision, ExecutionDispatch? Dispatch = null, string? ImplementationId = null);
 
 public enum ResourceStorageKind
 {

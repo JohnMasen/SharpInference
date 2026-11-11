@@ -6,7 +6,17 @@ namespace SharpInference.Tests;
 internal static class RwkvTestModels
 {
     /// <summary>Gets the local fallback directory used when no build property is configured.</summary>
-    internal const string DefaultModelDirectory = @"D:\GithubRoot\rwkvcpp\tests";
+    internal const string DefaultModelDirectory = @"D:\RWKVModels";
+
+    internal static float[] ReadExpectedLogits(string model)
+    {
+        using var stream = typeof(RwkvTestModels).Assembly.GetManifestResourceStream(
+            $"SharpInference.Tests.Fixtures.Rwkv.expected-logits-{model}.bin")
+            ?? throw new InvalidDataException($"Missing embedded RWKV reference logits for '{model}'.");
+        using var bytes = new MemoryStream();
+        stream.CopyTo(bytes);
+        return System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(bytes.ToArray()).ToArray();
+    }
 
     /// <summary>Gets the explicit directory embedded by the test project's build property.</summary>
     internal static string? ConfiguredDirectory

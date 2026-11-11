@@ -19,7 +19,7 @@ public sealed partial class VmExecutionGraphEmitter
 
         var source = package.Snapshot();
         GraphValidation.ThrowIfErrors(ExecutionPlanValidation.ValidatePlan(source));
-        if (source.GetTarget() is not { } backend || ExecutionImplementationSelector.Target(backend) != instructionTarget)
+        if (source.GetTarget() is not { } backend || !policy.SupportsId(backend))
         {
             throw new InvalidDataException("The execution package target does not match this VM emitter.");
         }
@@ -29,9 +29,30 @@ public sealed partial class VmExecutionGraphEmitter
         var definitions = graphs.ToDictionary(pair => pair.Key, pair => (SharpInference.Graphs.Graph)pair.Value, StringComparer.Ordinal);
         var frames = new Dictionary<string, PackageFrame>(StringComparer.Ordinal);
         var main = source.MainGraphId ?? throw new InvalidDataException("The main graph is missing.");
-        bool Calls(string caller, string target, HashSet<string> visited) =>
-            visited.Add(caller) && graphs[caller].Actions.OfType<ExecutionCall>()
-                .Any(call => call.Target == target || Calls(call.Target, target, visited));
+        var callTargets = graphs.ToDictionary(pair => pair.Key,
+            pair => pair.Value.Actions.OfType<ExecutionCall>().Select(call => call.Target).ToArray(),
+            StringComparer.Ordinal);
+        var reachable = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        bool Calls(string caller, string target)
+        {
+            if (!reachable.TryGetValue(caller, out var descendants))
+            {
+                descendants = new(StringComparer.Ordinal);
+                var pending = new Stack<string>(callTargets[caller]);
+                while (pending.TryPop(out var next))
+                {
+                    if (descendants.Add(next))
+                    {
+                        foreach (var child in callTargets[next])
+                        {
+                            pending.Push(child);
+                        }
+                    }
+                }
+                reachable.Add(caller, descendants);
+            }
+            return descendants.Contains(target);
+        }
 
         static string SharedAddress(Resource resource) =>
             (resource.Scope == ResourceScope.Global ? "global:" : "session:") +
@@ -60,8 +81,7 @@ public sealed partial class VmExecutionGraphEmitter
                     ResourceScope.Session or ResourceScope.Global => SharedAddress(resource),
                     _ => throw new InvalidDataException($"Unknown scope at '{id}/{resource.Id}'."),
                 };
-                frame.Parameters.Add(new(resource.Id, resource, address));
-                frame.Names.Add(resource.Id);
+                frame.AddParameter(new(resource.Id, resource, address));
                 if (resource.IsState)
                 {
                     frame.StateNames.Add(resource.Id);
@@ -83,7 +103,7 @@ public sealed partial class VmExecutionGraphEmitter
                     if (parameter.Ambient)
                     {
                         var local = parameter.Resource.Graph.Id == graph.Id
-                            ? frame.Parameters.Single(item => item.Name == parameter.Resource.Id)
+                            ? frame.ParametersByName[parameter.Resource.Id]
                             : frame.Parameters.SingleOrDefault(item => item.Ambient &&
                                 item.Resource.Graph.Id == parameter.Resource.Graph.Id && item.Resource.Id == parameter.Resource.Id);
                         if (local is not null)
@@ -100,7 +120,7 @@ public sealed partial class VmExecutionGraphEmitter
                     var name = frame.Allocate(call.Id + "/" + parameter.Name);
                     var address = parameter.Resource.Scope == ResourceScope.Call && !parameter.Ambient
                         ? $"call:{Encode(call.Id)}/{parameter.Address}" : parameter.Address;
-                    frame.Parameters.Add(parameter with
+                    frame.AddParameter(parameter with
                     {
                         Name = name,
                         Address = address
@@ -145,10 +165,20 @@ public sealed partial class VmExecutionGraphEmitter
                 throw new InvalidDataException($"Resource alias cycle at '{frame.Graph.Id}/{reference}'.");
             }
 
+            if (!frame.Resolved.TryGetValue(reference, out var resolved))
+            {
+                resolved = ResolveUncached(frame, reference, visited);
+                frame.Resolved.Add(reference, resolved);
+            }
+            return resolved;
+        }
+
+        string ResolveUncached(PackageFrame frame, ResourceRef reference, HashSet<ResourceRef> visited)
+        {
             if (reference.TargetKind == ResourceTarget.Graph &&
                 (reference.Target is null || reference.Target == frame.Graph.Id))
             {
-                return frame.Parameters.SingleOrDefault(parameter => parameter.Name == reference.TargetProperty)?.Name
+                return frame.ParametersByName.GetValueOrDefault(reference.TargetProperty)?.Name
                     ?? throw new InvalidDataException($"Unknown resource '{frame.Graph.Id}/{reference.TargetProperty}'.");
             }
 
@@ -171,7 +201,7 @@ public sealed partial class VmExecutionGraphEmitter
 
             if (resource.Scope == ResourceScope.Call)
             {
-                if (Calls(resource.Graph.Id, frame.Graph.Id, []))
+                if (Calls(resource.Graph.Id, frame.Graph.Id))
                 {
                     if (frame.External.TryGetValue(reference, out var ambient))
                     {
@@ -179,7 +209,7 @@ public sealed partial class VmExecutionGraphEmitter
                     }
 
                     ambient = frame.Allocate(resource.Graph.Id + "/" + resource.Id);
-                    frame.Parameters.Add(new(ambient, resource,
+                    frame.AddParameter(new(ambient, resource,
                         "ambient:" + Encode(resource.Graph.Id) + "/" + Encode(resource.Id), Ambient: true));
                     if (resource.IsState)
                     {
@@ -190,13 +220,13 @@ public sealed partial class VmExecutionGraphEmitter
                     return ambient;
                 }
                 var candidates = frame.Graph.Actions.OfType<ExecutionCall>().SelectMany(call =>
-                    frames[call.Target].Parameters.Where(parameter => parameter.Resource.Graph.Id == resource.Graph.Id &&
-                        parameter.Resource.Id == resource.Id).Select(parameter =>
+                    frames[call.Target].ParametersByResource.GetValueOrDefault((resource.Graph.Id, resource.Id), [])
+                        .Select(parameter =>
                     {
                         var binding = call.Bindings.SingleOrDefault(binding => binding.SourceProperty == parameter.Name);
                         return binding is null ? frame.Calls[call.Id][parameter.Name]
                             : Resolve(frame, binding.Target, new(visited));
-                    })).GroupBy(name => frame.Parameters.Single(parameter => parameter.Name == name).Address)
+                    })).GroupBy(name => frame.ParametersByName[name].Address)
                     .Select(group => group.First()).Take(2).ToArray();
                 if (candidates.Length != 1)
                 {
@@ -212,7 +242,7 @@ public sealed partial class VmExecutionGraphEmitter
 
             name = frame.Allocate(resource.Graph.Id + "/" + resource.Id);
             var address = SharedAddress(resource);
-            frame.Parameters.Add(new(name, resource, address));
+            frame.AddParameter(new(name, resource, address));
             if (resource.IsState)
             {
                 frame.StateNames.Add(name);
@@ -296,28 +326,31 @@ public sealed partial class VmExecutionGraphEmitter
                     new VmArgument(binding.SourceProperty, Resolve(frame, binding.Target, []))).ToArray();
                 var precision = operation.Precision ?? new PrecisionRequirement(
                     implementation.Precision.ArithmeticType, implementation.Precision.AccumulatorType);
-                if (target == VmTarget.Cpu)
+                var configuration = implementation.ImplementationId is { } implementationId
+                    ? new InstructionExecutionConfiguration(instructionTarget, new(implementationId)) : null;
+                if (!policy.UsesDispatch)
                 {
                     nodes.Add(new(action.Id, new VmOperator(precision, implementation.CollectionId,
                         implementation.InstructionName, arguments, operation.Attributes,
-                        resolvedPrecision: implementation.Precision), dependencies));
+                        resolvedPrecision: implementation.Precision, executionConfiguration: configuration), dependencies));
                     completion.Add(action.Id, action.Id);
                 }
                 else
                 {
                     var dispatch = implementation.Dispatch
-                        ?? throw new InvalidDataException($"GPU action '{action.Id}' has no dispatch configuration.");
+                        ?? throw new InvalidDataException($"Dispatched action '{action.Id}' has no launch configuration.");
                     var kernel = "kernel." + Encode(frame.Graph.Id) + "/" + Encode(action.Id);
                     var kernelParameters = action.Bindings.Select(binding =>
                     {
-                        var parameter = frame.Parameters.Single(parameter => parameter.Name == Resolve(frame, binding.Target, []));
+                        var parameter = frame.ParametersByName[Resolve(frame, binding.Target, [])];
                         return new VmParameter(binding.SourceProperty, Access(binding.Access), Tensor(parameter.Resource.Tensor));
                     }).ToArray();
                     emitted.Add(new(kernel, VmDefinitionKind.Kernel, kernelParameters,
                         [new VmNode("body", new VmOperator(precision, implementation.CollectionId,
                             implementation.InstructionName, action.Bindings.Select(binding =>
                                 new VmArgument(binding.SourceProperty, binding.SourceProperty)),
-                            operation.Attributes, resolvedPrecision: implementation.Precision))],
+                            operation.Attributes, resolvedPrecision: implementation.Precision,
+                            executionConfiguration: configuration))],
                         new(dispatch.ThreadsX, dispatch.ThreadsY, dispatch.ThreadsZ)));
                     nodes.Add(new(action.Id, new VmDispatch(kernel, arguments,
                         new(dispatch.GroupsX, dispatch.GroupsY, dispatch.GroupsZ)), dependencies));
@@ -341,10 +374,11 @@ public sealed partial class VmExecutionGraphEmitter
                 }
             }
             emitted.Add(new("graph." + frame.Graph.Id,
-                target == VmTarget.Cpu ? VmDefinitionKind.Function : VmDefinitionKind.Orchestration, parameters, nodes));
+                policy.UsesDispatch ? VmDefinitionKind.Orchestration : VmDefinitionKind.Function, parameters, nodes));
         }
         var program = new VmProgram(options.Name ?? main, options.Abi, target, slots, emitted,
-            [new VmEntry(options.Entry, "graph." + main, entryArguments)],
+            new[] { options.Entry }.Concat(options.EntryAliases ?? [])
+                .Select(entry => new VmEntry(entry, "graph." + main, entryArguments)),
             new VmState(options.StateSchema, options.StateVersion, state));
         VmProgramValidator.Validate(program);
         return VmInstructionContracts.Bind(program, registry);
@@ -362,10 +396,27 @@ public sealed partial class VmExecutionGraphEmitter
     {
         public ExecutionGraph Graph { get; } = graph;
         public List<PackageParameter> Parameters { get; } = [];
+        public Dictionary<string, PackageParameter> ParametersByName { get; } = new(StringComparer.Ordinal);
+        public Dictionary<(string Graph, string Resource), List<PackageParameter>> ParametersByResource { get; } = [];
+        public Dictionary<ResourceRef, string> Resolved { get; } = [];
         public HashSet<string> Names { get; } = new(StringComparer.Ordinal);
         public HashSet<string> StateNames { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, Dictionary<string, string>> Calls { get; } = new(StringComparer.Ordinal);
         public Dictionary<ResourceRef, string> External { get; } = [];
+
+        public void AddParameter(PackageParameter parameter)
+        {
+            ParametersByName.Add(parameter.Name, parameter);
+            var identity = (parameter.Resource.Graph.Id, parameter.Resource.Id);
+            if (!ParametersByResource.TryGetValue(identity, out var instances))
+            {
+                instances = [];
+                ParametersByResource.Add(identity, instances);
+            }
+            instances.Add(parameter);
+            Parameters.Add(parameter);
+            Names.Add(parameter.Name);
+        }
 
         public string Allocate(string candidate)
         {

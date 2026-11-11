@@ -2,8 +2,9 @@ using SharpInference.Graphs.Execution;
 namespace SharpInference.Instructions;
 
 /// <summary>Collects source recordings and deduplicates helper declarations and assembly references.</summary>
-/// <param name="target">The CPU or Direct3D12 VM execution backend.</param>
-public sealed class SourceInstructionRecorder(ExecutionTarget target) : IInstructionRecorder
+/// <param name="target">The execution architecture identity supplied by the backend.</param>
+public sealed class SourceInstructionRecorder(
+    ExecutionTarget target, Func<InstructionSynchronization, string>? synchronizationSource = null) : IInstructionRecorder
 {
     private readonly List<InstructionRecording> recordings = [];
     private readonly Dictionary<string, InstructionHelper> helpers = new(StringComparer.Ordinal);
@@ -27,9 +28,9 @@ public sealed class SourceInstructionRecorder(ExecutionTarget target) : IInstruc
             throw new InvalidDataException("Unknown instruction synchronization.");
         }
 
-        if (Target == ExecutionTarget.Cpu && recording.Synchronization != InstructionSynchronization.None)
+        if (recording.Synchronization != InstructionSynchronization.None && synchronizationSource is null)
         {
-            throw new NotSupportedException("CPU recorder does not support GPU group synchronization.");
+            throw new NotSupportedException("This recorder has no backend synchronization renderer.");
         }
 
         var additions = new Dictionary<string, InstructionHelper>(StringComparer.Ordinal);
@@ -56,8 +57,8 @@ public sealed class SourceInstructionRecorder(ExecutionTarget target) : IInstruc
         recordings.Add(recording);
     }
 
-    /// <summary>Concatenates recorded fragments in invocation order and appends required GPU group synchronization.</summary>
+    /// <summary>Concatenates recorded fragments and backend-rendered synchronization in invocation order.</summary>
     public string GetSource() => string.Join(Environment.NewLine, recordings.Select(recording =>
-        recording.Source + (recording.Synchronization == InstructionSynchronization.GroupMemoryBarrier
-            ? Environment.NewLine + "GroupMemoryBarrierWithGroupSync();" : "")));
+        recording.Source + (recording.Synchronization == InstructionSynchronization.None
+            ? "" : Environment.NewLine + synchronizationSource!(recording.Synchronization))));
 }

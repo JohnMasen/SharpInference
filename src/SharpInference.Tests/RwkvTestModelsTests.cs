@@ -3,6 +3,24 @@ namespace SharpInference.Tests;
 /// <summary>Verifies local model defaults, explicit overrides, and discovery-time skipping.</summary>
 public sealed class RwkvTestModelsTests
 {
+    [Fact]
+    public void DefaultUsesGgufStoreAndReferencesAreIndependentEmbeddedFixtures()
+    {
+        Assert.Equal(@"D:\RWKVModels", RwkvTestModels.DefaultModelDirectory);
+        foreach (var model in new[] { "6v0-3m", "7v0-834K" })
+        {
+            var original = RwkvTestModels.ReadExpectedLogits(model);
+            Assert.Equal(256, original.Length);
+            Assert.All(original, value => Assert.True(float.IsFinite(value)));
+            foreach (var precision in new[] { "FP16", "FP32" })
+            {
+                var sequence = RwkvTestModels.ReadExpectedLogits($"{model}-{precision}-sequence");
+                Assert.Equal(3 * 256, sequence.Length);
+                Assert.All(sequence, value => Assert.True(float.IsFinite(value)));
+            }
+        }
+    }
+
     /// <summary>Checks that an available default enables facts and theories without a build property.</summary>
     [Fact]
     public void AvailableDefaultRunsWithoutExplicitConfiguration()

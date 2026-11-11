@@ -1,7 +1,7 @@
 # 解决方案项目依赖图
 
 以当前 `SharpInference.slnx` 中各项目的 `ProjectReference` 为依据。
-共 29 个项目、87 条直接项目引用，无循环引用。
+无循环引用。RWKV 的旧模型读取项目已移除，GGUF 权重目录由 `Gguf` 提供。
 
 - 箭头 `A → B` 表示 A 引用 B，省略统一的 `SharpInference.` 前缀。
 - 保留全部直接引用，包含构建用的 `ReferenceOutputAssembly="false"` 引用。
@@ -10,7 +10,7 @@
 
 ## 一、生产项目
 
-25 个项目、63 条直接引用。
+生产项目及直接引用如下。
 
 ```mermaid
 flowchart TB
@@ -18,7 +18,6 @@ flowchart TB
         MP[Models.Phi4]
         MPG[Models.Phi4.D3D12]
         MR[Models.Rwkv]
-        MG[Models.Ggml]
     end
     subgraph Compilation[优化与 VM 后端]
         OPT[Vm.Optimization]
@@ -51,11 +50,10 @@ flowchart TB
     end
     MP --> ABS & G & INS & T0 & GGUF & LOG
     MPG --> MP & D0
-    MR --> ABS & G & INS & T0 & GEN & MG & LOG
-    MG --> ABS
+    MR --> ABS & G & INS & T0 & GEN & GGUF & LOG
     OPT --> ABS & VM & G & INS & EXE & LOG
-    CPUVM --> VM & INS & G & EXE
-    GPUVM --> VM & G & INS & EXE
+    CPUVM --> VM & OPT & INS & G & EXE
+    GPUVM --> VM & OPT & G & INS & EXE & D0
     VM --> G & INS & T0 & T1 & EXE
     C0 --> INS & T0 & CPU & G & EXE
     D0 --> INS & T0 & VM & G & EXE
@@ -69,14 +67,14 @@ flowchart TB
     EXE --> G & GC
     G --> GC
     CORE --> ABS
-    GGUF --> G
+    GGUF --> G & ABS
 ```
 
 `ShaderCompiler` 没有项目引用，也没有被其他解决方案项目直接引用。
 
 ## 二、测试项目
 
-3 个测试项目、23 条直接引用。`Tests → Instructions.DiscoveryProbe`
+测试项目及其直接引用如下。`Tests → Instructions.DiscoveryProbe`
 仅用于构建独立进程探针，不把探针输出程序集作为测试代码引用。
 
 ```mermaid
@@ -88,7 +86,7 @@ flowchart LR
     TEST --> CPUVM[Backends.CpuVm] & GPUVM[Backends.D3D12Vm]
     TEST --> C0[Instructions.Tier0.CPU] & D0[Instructions.Tier0.DirectX]
     TEST --> C1[Instructions.Tier1.CPU] & D1[Instructions.Tier1.DirectX]
-    TEST --> MR[Models.Rwkv] & MP[Models.Phi4] & MPG[Models.Phi4.D3D12] & MG[Models.Ggml]
+    TEST --> MR[Models.Rwkv] & MP[Models.Phi4] & MPG[Models.Phi4.D3D12] & GGUF[Gguf]
     TEST --> EXE & LOG
 ```
 

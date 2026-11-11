@@ -2,8 +2,8 @@
 
 ## 项目职责
 
-本轮只重构指令契约、实现和注册。逻辑图、执行图、VM 与 backend 的整体架构不变；
-局部调整包括 Linear 构图展开、Affine 后处理及 VM 的指令集校验。
+指令契约、实现和注册保持分层；逻辑图通过调用者显式选择的 backend 与优化器生成执行图，
+再由该 backend 编译。局部转换包括 Linear 构图展开、Affine 后处理及 VM 的指令集校验。
 不提供旧项目兼容层，不增加指令版本机制，也不实现主动动态融合。
 
 | 层 | 项目（省略 `SharpInference.`） | 职责 |
@@ -22,6 +22,53 @@
 T0 的“单步”指语义上的一个基础操作，不等于一个标量机器指令；
 矩阵乘法、归约、索引、复制等仍属于 T0。T1 是显式定义的多步融合。
 模型专用性由 `Domain` 与 `Category` 表达，不把模型名当作数值 Tier。
+
+## Backend、优化器与宿主边界
+
+- 应用显式向 `ExecutionBackendRegistry` 注册 `CpuVmBackend`、`D3D12VmBackend` 或第三方实现，
+  再用 `backendId` 与 `optimizerId` 调用 `Compile`。注册表初始为空，不内置模型或设备清单，
+  不按注册顺序挑选 backend，也不自动选择第一个兼容优化器。
+- 每个 backend 拥有自己的 `ExecutionGraphOptimizerRegistry`。内置 ID 为
+  `cpu.default`、`cpu.affine`、`d3d12.default`、`d3d12.affine`；
+  应用或模型插件可额外注册带 `CanProcess(context)` 的优化器。候选列表仅用于发现，
+  最终 ID 由调用者决定；不存在、重复或不兼容的选择显式报错。
+- 通用转换、融合和 VM lowering 是可复用机制，必须注入 backend 提供的
+  `IExecutionBackendPolicy`。CPU/D3D12 的 ID 别名、默认 dispatch 和设备限制
+  只由各自 backend 定义；公共优化层不再根据 CPU/D3D12 名称分支。
+- `InstructionExecutionConfiguration` 只保存可扩展的 target 身份与 implementation ID，
+  不含 CPU/D3D12 子类型。执行图的 `ImplementationId` 经快照、XML、优化器和 VM emission
+  一直保留；优化后的实现不会被后续通用准备阶段重新选择。
+- 通用 recorder 只收集源码与同步需求。HLSL barrier 文本由 D3D12 compiler 的
+  `CreateRecorder()` 提供。协作式 MatVec/矩阵乘法的配置和 launch 常量位于
+  `Instructions.Tier0.DirectX`，对应启动验证位于 `Backends.D3D12Vm`。
+- `VmTarget` 是开放的字符串身份，不是设备枚举；CPU/Direct3D12 静态属性只是内置身份的
+  便捷入口。VM 校验结构、资源、精度和调用域，硬件 thread-group/grid 上限与算法启动约束
+  由 backend 编译器及 D3D12 artifact 导入负责校验。
+- CPU 与 D3D12 产物均实现 `IVmCompiledArtifact`。`CreateEnvironment()` 创建该 backend 的
+  allocator/executable 环境；`VmInferenceEngine.CreateAsync(artifact, ...)` 接管环境，
+  在 worker、session、lease 和 storage 全部释放后再销毁它。D3D12 使用常驻共享资源池，
+  不用托管数组路径替代 GPU queued-task、上传/下载或同步语义。
+- 单产物推理宿主要求同时存在 `forward` 和 `prefill.1`，编译时可显式传入
+  `new VmExecutionGraphEmitterOptions(EntryAliases: ["prefill.1"])`。
+  独立 prefill/inference 产物使用双产物重载，并共享同一 backend 环境。
+  CPU `sourceOnly: true` 保留静态代码发布；运行时显式提供
+  `new CpuVmExecutionEnvironment(artifact => staticCode)`，不会尝试通过其他 backend 回退。
+
+```csharp
+var backends = new ExecutionBackendRegistry();
+backends.Register(new CpuVmBackend(providers));
+var context = new ExecutionGraphCompilationContext("rwkv-7", "cpu-vm");
+var artifact = backends.Compile(logical, context, "cpu-vm", "cpu.default",
+    new(EntryAliases: ["prefill.1"]));
+await using var engine = await VmInferenceEngine.CreateAsync(
+    artifact, tokenSlot, logitsSlot, initializeGlobal, new VmEngineOptions(8, 8));
+```
+
+旧的 `Compile(VmTarget, providers)` 和隐式 backend 选择 API 已移除；低层调用显式传入
+`CpuExecutionBackendPolicy.Instance`、`D3D12ExecutionBackendPolicy.Instance` 或第三方策略。
+VM XML 的 `target` 现在写入架构字符串；旧设备枚举格式的产物须重新编译导出。
+模型配置 JSON 中的 backend ID 仍只是调用者偏好，不会自动解析或应用。
+Phi-4 的真实权重接入和执行验证继续搁置，不作为 RWKV/后端主线的前置条件。
 
 ## DI + Scrutor 发现
 
@@ -171,6 +218,23 @@ T1 pointwise 为 FP32。Affine 左输入/输出为 FP32，右矩阵和 bias
 任意连续 T0 的主动融合、动态生成新契约/集合，属于后续扩展，不在本轮执行。
 
 ## 验证入口
+
+### 最小 T0 CPU 示例
+
+[`scripts/Tier0CpuExample.cs`](../scripts/Tier0CpuExample.cs) 是 .NET 10 单文件应用，
+在仓库根目录运行：
+
+```powershell
+dotnet run --file scripts\Tier0CpuExample.cs
+```
+
+示例显式扫描 `CpuFloat32InstructionCollection` 所在程序集，注册该程序集提供的全部
+T0 CPU 集合；随后查询集合、`core.add` 的目录和参数，通过
+`Resolve(collectionId, name, target)` 获取 FP32 CPU 实现，并用 `Adapt` 验证签名和精度。
+`Instruction.Invoke` 只向 `SourceInstructionRecorder` 记录 C# 源码，不直接处理数据。
+为演示真实执行，示例复用同一目录构造加法逻辑图，经执行图和 VM 编译后，
+由 `CpuVmCompiler` 编译并执行，验证结果为 `[11, 22, 33, 44]`；
+成功时输出 `tier0-cpu-example-ok`。整个示例不需要 GPU 或外部模型。
 
 - `InstructionDiscoveryTests`：扫描幂等、构造函数注入、完整所有权、目录参数及独立进程发现。
 - `InstructionContractTests`、`PortableTransformerInstructionTests`：契约归属、

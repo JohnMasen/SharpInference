@@ -70,7 +70,7 @@ public sealed class InferenceGraphKindTests
         var loaded = LogicalGraphPackageXml.Deserialize(LogicalGraphPackageXml.Serialize(new LogicalGraphPackage(graph)));
         Assert.Same(loaded.MainGraph!.Actions[0], Assert.Single(loaded.MainGraph.Readers(loaded.MainGraph.Resources[0])));
         Assert.Same(loaded.MainGraph.Actions[0], Assert.Single(loaded.MainGraph.Writers(loaded.MainGraph.Resources[1])));
-        var execution = new DefaultExecutionGraphConverter([new CpuFloat32InstructionCollection()])
+        var execution = new TestExecutionGraphConverter([new CpuFloat32InstructionCollection()])
             .Convert(loaded, new("test", "cpu-vm"));
         Assert.Equal("custom.copy", execution.MainGraph!.Actions[0].Category);
         Assert.Equal(["custom.input", "custom.output"], execution.MainGraph.Resources.Select(resource => resource.Category));

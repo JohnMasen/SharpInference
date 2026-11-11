@@ -113,7 +113,7 @@ public static class VmProgramXml
                 return new VmEntry(Required(entry, "name"), Required(entry, "definition"), ReadArguments(entry));
             }).ToArray();
             return new VmProgram(Required(root, "name"), Required(root, "abi"),
-                EnumValue<VmTarget>(root, "target"), slots, definitions, entries,
+                new VmTarget(Required(root, "target")), slots, definitions, entries,
                 new VmState(Required(state, "schema"), Int(state, "version"), stateEntries));
         }
         catch (Exception error) when (error is XmlException or ArgumentException or OverflowException or FormatException)
@@ -233,12 +233,7 @@ public static class VmProgramXml
                 {
                     Check(configuration, "ExecutionConfiguration", ["target", "implementation"], []);
                     var implementation = new InstructionImplementationId(Required(configuration, "implementation"));
-                    executionConfiguration = Required(configuration, "target") switch
-                    {
-                        "cpu.managed" => new CpuInstructionExecutionConfiguration(implementation),
-                        "direct3d12" => new D3D12InstructionExecutionConfiguration(implementation),
-                        _ => throw new InvalidDataException("Unknown execution configuration target."),
-                    };
+                    executionConfiguration = new(new ExecutionTarget(Required(configuration, "target")), implementation);
                 }
                 var attributes = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (var attribute in Container(instruction, "Attributes", "Attribute"))

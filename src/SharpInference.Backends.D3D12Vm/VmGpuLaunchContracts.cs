@@ -1,6 +1,7 @@
 using SharpInference.Instructions;
+using SharpInference.Vm;
 
-namespace SharpInference.Vm;
+namespace SharpInference.Backends.D3D12Vm;
 
 internal static class VmGpuLaunchContracts
 {
@@ -15,6 +16,28 @@ internal static class VmGpuLaunchContracts
     /// <exception cref="InvalidDataException">A kernel or dispatch violates a supported GPU launch contract.</exception>
     public static void Validate(VmProgram program, IReadOnlyDictionary<string, VmDefinition> definitions)
     {
+        foreach (var definition in program.Definitions)
+        {
+            if (definition.Threads is { } threads &&
+                (threads.X > 1024 || threads.Y > 1024 || threads.Z > 64 ||
+                    (ulong)threads.X * threads.Y * threads.Z > 1024))
+            {
+                throw new InvalidDataException($"Invalid D3D12 thread group in '{definition.Id}'.");
+            }
+            foreach (var dispatch in definition.Nodes.Select(node => node.Instruction).OfType<VmDispatch>())
+            {
+                if (dispatch.Groups.X > 65535 || dispatch.Groups.Y > 65535 || dispatch.Groups.Z > 65535)
+                {
+                    throw new InvalidDataException($"Invalid D3D12 dispatch in '{definition.Id}'.");
+                }
+            }
+            if (definition.Kind == VmDefinitionKind.Orchestration &&
+                definition.Nodes.Select(node => node.Instruction).OfType<VmCall>()
+                    .Any(call => definitions[call.Definition].Kind == VmDefinitionKind.Function))
+            {
+                throw new InvalidDataException($"D3D12 orchestration '{definition.Id}' cannot call a device function directly.");
+            }
+        }
         var grids = new Dictionary<string, VmThreadGroup>(StringComparer.Ordinal);
         IEnumerable<(VmOperator Operation, VmDefinition Definition)> Operations(VmDefinition definition)
         {

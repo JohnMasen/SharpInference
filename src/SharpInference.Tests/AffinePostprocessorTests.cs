@@ -23,7 +23,7 @@ public sealed class AffinePostprocessorTests
     {
         var package = Create(transposeLeft, transposeRight);
         var before = ExecutionGraphPackageXml.Serialize(package);
-        var processor = new AffinePostprocessor([new TestInstruction()]);
+        var processor = new AffinePostprocessor([new TestInstruction()], CpuExecutionBackendPolicy.Instance);
         var result = processor.Process(package, Context);
         var graph = result.MainGraph!;
         var operation = Assert.IsType<ExecutionOperation>(Assert.Single(graph.Actions));
@@ -148,7 +148,7 @@ public sealed class AffinePostprocessorTests
                 break;
         }
         var before = ExecutionGraphPackageXml.Serialize(package);
-        Assert.Equal(before, ExecutionGraphPackageXml.Serialize(new AffinePostprocessor([new TestInstruction()])
+        Assert.Equal(before, ExecutionGraphPackageXml.Serialize(new AffinePostprocessor([new TestInstruction()], CpuExecutionBackendPolicy.Instance)
             .Process(package, Context)));
     }
 
@@ -164,7 +164,7 @@ public sealed class AffinePostprocessorTests
         var package = Create();
         IInstructionCollectionProvider[] providers = scenario == "absent" ? [] : [new TestInstruction(scenario)];
         Assert.Equal(ExecutionGraphPackageXml.Serialize(package),
-            ExecutionGraphPackageXml.Serialize(new AffinePostprocessor(providers).Process(package, Context)));
+            ExecutionGraphPackageXml.Serialize(new AffinePostprocessor(providers, CpuExecutionBackendPolicy.Instance).Process(package, Context)));
     }
 
     [Theory]
@@ -180,7 +180,7 @@ public sealed class AffinePostprocessorTests
         }
         IInstructionCollectionProvider[] providers = scenario == "duplicate-provider"
             ? [new TestInstruction(), new TestInstruction()] : [new TestInstruction(scenario)];
-        Assert.Throws<InvalidDataException>(() => new AffinePostprocessor(providers).Process(package, Context));
+        Assert.Throws<InvalidDataException>(() => new AffinePostprocessor(providers, CpuExecutionBackendPolicy.Instance).Process(package, Context));
     }
 
     [Theory]
@@ -193,13 +193,13 @@ public sealed class AffinePostprocessorTests
         IInstructionCollectionProvider[] providers =
             [new CpuFloat32InstructionCollection(), new CpuTierOneInstructionCollection()];
         var source = Create(transposeLeft, transposeRight);
-        var optimized = new AffinePostprocessor(providers).Process(source, Context);
+        var optimized = new AffinePostprocessor(providers, CpuExecutionBackendPolicy.Instance).Process(source, Context);
         Assert.Single(optimized.MainGraph!.Actions);
         Assert.Equal(Execute(source), Execute(optimized));
 
         float[] Execute(ExecutionGraphPackage package)
         {
-            var program = package.Compile(VmTarget.Cpu, providers);
+            var program = package.Compile(CpuExecutionBackendPolicy.Instance, providers);
             var artifact = new CpuVmCompiler(providers).Compile(program);
             using var executor = artifact.CreateExecutor();
             var slots = program.Slots.ToList();

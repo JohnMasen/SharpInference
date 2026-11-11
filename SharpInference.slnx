@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/SharpInference.Abstractions/SharpInference.Abstractions.csproj" />
+    <Project Path="src/SharpInference.ModelLoading/SharpInference.ModelLoading.csproj" />
     <Project Path="src/SharpInference.Models.Phi4/SharpInference.Models.Phi4.csproj" />
     <Project Path="src/SharpInference.Models.Phi4.D3D12/SharpInference.Models.Phi4.D3D12.csproj" />
     <Project Path="src/SharpInference.Models.Rwkv/SharpInference.Models.Rwkv.csproj" />
@@ -23,7 +24,6 @@
     <Project Path="src/SharpInference.Gguf/SharpInference.Gguf.csproj" />
     <Project Path="src/SharpInference.Generation/SharpInference.Generation.csproj" />
     <Project Path="src/SharpInference.Gguf.Tests/SharpInference.Gguf.Tests.csproj" />
-    <Project Path="src/SharpInference.Models.Ggml/SharpInference.Models.Ggml.csproj" />
     <Project Path="src/SharpInference.ShaderCompiler/SharpInference.ShaderCompiler.csproj" />
     <Project Path="src/SharpInference.Tests/SharpInference.Tests.csproj" />
     <Project Path="src/SharpInference.Vm.Optimization/SharpInference.Vm.Optimization.csproj" />

@@ -54,6 +54,7 @@ public sealed class ExecutionGraphConverterTests
         var records = new List<string>();
         var context = new ExecutionGraphCompilationContext("test", "cpu-vm");
         var compiler = new ExecutionGraphCompiler([new CpuFloat32InstructionCollection()],
+            SharpInference.Backends.CpuVm.CpuExecutionBackendPolicy.Instance,
             [new RecordingProcessor("first", records), new RecordingProcessor("second", records)],
             converter: Converter());
         var result = compiler.Compile(source, context);
@@ -174,7 +175,8 @@ public sealed class ExecutionGraphConverterTests
         return graph;
     }
 
-    private static DefaultExecutionGraphConverter Converter() => new([new CpuFloat32InstructionCollection()]);
+    private static DefaultExecutionGraphConverter Converter() => new([new CpuFloat32InstructionCollection()],
+        SharpInference.Backends.CpuVm.CpuExecutionBackendPolicy.Instance);
 
     private sealed class RecordingProcessor(string name, List<string> records) : IExecutionGraphPostprocessor
     {

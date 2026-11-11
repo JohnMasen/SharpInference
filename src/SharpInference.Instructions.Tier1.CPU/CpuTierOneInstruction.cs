@@ -4,7 +4,7 @@ using System.Text;
 namespace SharpInference.Instructions.Cpu;
 
 internal sealed class CpuTierOneInstruction(string name)
-    : TierOnePointwiseInstruction(name, new CpuInstructionExecutionConfiguration(new("adaptive-pointwise")))
+    : TierOnePointwiseInstruction(name, new InstructionExecutionConfiguration(SharpInference.Graphs.Execution.ExecutionTarget.Cpu, new("adaptive-pointwise")))
 {
     protected override string NumericalImplementationIdentity =>
         $"{typeof(TensorPrimitives).Assembly.ManifestModule.ModuleVersionId:D}|" +

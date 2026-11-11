@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using SharpInference.Graphs.Execution;
 
 namespace SharpInference.Instructions;
 
@@ -9,9 +10,9 @@ public static class GpuMatVecExecution
     /// <summary>Identifies the 64-thread cooperative matrix-vector group size.</summary>
     public const uint Threads = 64;
     /// <summary>Gets the implementation assigning each output's reduction to one GPU thread.</summary>
-    public static D3D12InstructionExecutionConfiguration Serial { get; } = new(new("serial-matvec"));
+    public static InstructionExecutionConfiguration Serial { get; } = new(ExecutionTarget.Direct3D12, new("serial-matvec"));
     /// <summary>Gets the implementation using a thread group to cooperate on each output reduction.</summary>
-    public static D3D12InstructionExecutionConfiguration Cooperative { get; } = new(new("cooperative-matvec"));
+    public static InstructionExecutionConfiguration Cooperative { get; } = new(ExecutionTarget.Direct3D12, new("cooperative-matvec"));
     /// <summary>Gets the implementation identity used to match trusted measurements.</summary>
     public static string ImplementationFingerprint
     {

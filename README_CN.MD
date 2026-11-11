@@ -26,6 +26,84 @@ SharpInference 是一个实验性的 .NET 推理编译器，提供 CPU 与 Direc
 
 旧图与旧运行时执行路径已经删除，不保留兼容执行路径，也不会静默回退。
 
+## 模型加载与逻辑图生成器
+
+`SharpInference.ModelLoading` 从文件或目录构建 `ModelLoadingContext`：
+`SourcePath` 是绝对输入路径，`Files` 保存相对文件名和各 GGUF 的原始 metadata，
+`Preferences` 保存可选的生成器和 backend 偏好。目录只扫描当前层；单文件输入不会
+自动收集相邻模型。文件格式通过 GGUF magic 识别，损坏的 `.gguf` 明确报错。
+
+加载器会读取来源目录下可选的 `model.json`，单文件输入使用其所在目录：
+
+```json
+{
+  "graphGeneratorId": "rwkv7.portable",
+  "backendId": "cpu-vm"
+}
+```
+
+两个字段分别可省略，但指定时必须为非空白字符串。重复、未知字段和无效 JSON 会报错。
+加载器只保存偏好，不解析插件、不自动选择或回退；调用者不需要自己发现和解析 JSON。
+
+```csharp
+using SharpInference;
+using SharpInference.Architectures.Phi4;
+using SharpInference.Architectures.Rwkv6;
+using SharpInference.Architectures.Rwkv7;
+using SharpInference.ModelLoading;
+
+var registry = new LogicalGraphGeneratorRegistry();
+registry.Register(new Rwkv6LogicalGraphGenerator());
+registry.Register(new Rwkv7LogicalGraphGenerator());
+registry.Register(new Phi4LogicalGraphGenerator());
+
+var context = ModelLoadingContextReader.Read(sourcePath);
+var registeredIds = registry.GetRegisteredIds(); // UI 可以展示全部注册项。
+var candidates = registry.FindCandidates(context); // 只包含兼容当前输入的项。
+// 应用可以采用偏好、使用 UI 选择，或像这里一样 hardcode。
+var selectedId = context.Preferences?.GraphGeneratorId ?? "rwkv7.portable";
+var generator = registry.GetRequired(selectedId);
+if (!generator.CanProcess(context))
+    throw new InvalidDataException($"Generator '{selectedId}' cannot process this input.");
+var logicalPackage = generator.Build(context);
+var backendId = context.Preferences?.BackendId ?? "cpu-vm";
+// backendId 由应用传给后续优化、编译流程，不由加载器执行。
+```
+
+生成器依次检查架构 metadata、必要权重名称、各层配套关系和形状约束，
+不映射或读取权重数据。注册表用区分大小写的字典拒绝重复 ID，不自动选取候选。
+`Build()` 复用必要结构检查；不兼容时报告具体错误。文件读取和解析错误不会伪装成不兼容。
+
+当前 RWKV 插件支持 `rwkv6`/`rwkv7`（也接受 `rwkv-6`/`rwkv-7`）架构，
+要求对应 `rwkv6.block_count`/`rwkv7.block_count` UInt32 metadata，以及现有 portable
+图使用的 `emb.weight`、`blocks.{layer}.*` 等命名和 GGUF 原始维度顺序。
+它不自动转换其他导出器的名称。RWKV 模型加载已迁移到 GGUF，旧 GGML 读取项目和
+一次性转换工具已移除，外部原始模型文件不会删除。
+
+`phi4.multimodal.text` 使用现有 Phi-4 包的四个固定 GGUF 文件名和 `tokenizer.json`，
+检查文本、clip 组件及视觉/语音 LoRA 的 metadata 组合，并验证所有 decoder/adapter 层。
+它生成包内的文本逻辑图，不代表完整视觉/语音编码器已接通。图尺寸由 metadata 和权重
+关系推导，仍受现有文本图参数约束；旧的完整 Phi-4 package reader 保留其测试包限制。
+
+图构建只使用 tensor 描述；实际 FP16/FP32 权重绑定使用 `GgufModelTensorCatalog`，
+结构目录不能用来读取权重。现有 Phi-4 package reader 的组件专用绑定保持不变。
+GGUF 的结构/权重分离接口见 [GGUF 说明](src/SharpInference.Gguf/README.md)。
+
+### GGUF 映射权重目录
+
+`GgufModelTensorCatalog.Open(path)` 或 `Open(structure)` 创建拥有只读文件映射的
+`IModelTensorCatalog`，零拷贝保留每个 tensor 的名称、FP16/FP32 类型和原始维度顺序；
+不重复转置或预处理，不支持的存储格式会显式报错。
+
+```csharp
+using var catalog = GgufModelTensorCatalog.Open(structure);
+// 使用 catalog 进行权重绑定；保持其存活直到上传/执行完成。
+```
+
+也可以通过构造函数借用已打开的 `GgufModelFile`；此时目录不会释放原文件，
+调用方必须保持文件存活。目录或原文件释放后再次读取 tensor 值会抛出异常；
+已获取的 span 也不能在其生命周期结束后继续使用。
+
 ## 具名建图、校验与 XML
 
 `SharpInference.Graphs` 提供可编辑的计算定义；构造登记声明，显式验证只读报告问题。
@@ -104,6 +182,12 @@ XML 只包含图描述，不包含实际权重、输入或运行中状态的数�
 
 ## 可选执行图 Postprocessor
 
+Backend 通过 `ExecutionBackendRegistry` 显式注册；`CpuVmBackend`、`D3D12VmBackend`
+或第三方实现分别拥有优化器注册表和编译器。调用者必须用
+`Compile(logical, context, backendId, optimizerId)` 指定两种 ID；列出兼容候选不等于选择。
+内置优化器 ID 为 `cpu.default`、`cpu.affine`、`d3d12.default`、`d3d12.affine`，
+模型插件可以额外注册专用优化器。重复、不存在或不兼容的选择明确报错，不自动回退。
+
 三个 Pass 都不依赖模型名称，需要显式启用；默认 Converter 和 Emitter 不自动
 优化。输入输出都是 `ExecutionGraphPackage`：
 
@@ -113,28 +197,58 @@ using SharpInference.Instructions;
 using SharpInference.Vm;
 using SharpInference.Vm.Optimization;
 using SharpInference.Vm.Optimization.GraphHelper;
+using SharpInference.Backends.CpuVm;
 
 IInstructionCollectionProvider[] providers = [new CpuFloat32InstructionCollection()];
 var context = new ExecutionGraphCompilationContext("example", "cpu-vm");
-var compiler = new ExecutionGraphCompiler(providers,
+var backend = new CpuVmBackend(providers);
+backend.Optimizers.Register(new ExecutionGraphOptimizer("example.pipeline", providers, backend.Policy,
 [
     new DependencyReductionPostprocessor(),
     new TemporaryResourceReusePostprocessor(),
     new OperationTemplateSharingPostprocessor(),
-]);
-var execution = compiler.Compile(package, context);
-// package 为 LogicalGraphPackage，execution 为 ExecutionGraphPackage。
-var program = execution.Compile(VmTarget.Cpu, providers, options: null);
+]));
+var backends = new ExecutionBackendRegistry();
+backends.Register(backend);
+var artifact = backends.Compile(package, context, "cpu-vm", "example.pipeline");
+var program = artifact.Program;
 ```
 
-Converter 和 Compiler 都需要 providers。逻辑转换或直接执行包 Compile 的准备阶段
+可复用的 Converter 和 Compiler 都需要 providers 与显式的 `IExecutionBackendPolicy`。
+backend ID、dispatch 策略、设备启动限制和实际编译归 backend 实现，不由公共图、
+指令框架或 VM 控制层判断。逻辑转换或直接执行包 Compile 的准备阶段
 选择实现与精度；Emitter 消费已准备好的执行包，不负责挑选实现。
-Compiler 统一构造器为 `(providers, postprocessors: null, converter: null)`；
-自定义转换器使用 `new ExecutionGraphCompiler(providers, converter: customConverter)`。
+低层 Compiler 构造器为 `(providers, policy, postprocessors: null, converter: null)`；
+自定义转换器使用 `new ExecutionGraphCompiler(providers, policy, converter: customConverter)`。
+直接执行图编译使用 `execution.Compile(policy, providers)`。
 转换后及每步后处理后，Prepare 统一重算依赖、补齐存储、选择并校验实现；
 Emitter 只读校验实现合同，不选择实现。独立执行包应用后处理时使用
 `new ExecutionPassContext(context, index, processor.Name)`，逻辑 Source 可空，
 无需伪造 LogicalGraph。
+
+两种 backend 的产物都实现 `IVmCompiledArtifact`；其创建的 `IVmExecutionEnvironment`
+提供配套 executable 和 allocator，D3D12 保留常驻共享资源池。
+`VmInferenceEngine.CreateAsync(artifact, ...)` 接管环境，在 worker、session、
+lease 和 storage 全部释放后再销毁设备资源。推理要求 `forward` 与 `prefill.1`；
+单 token 产物编译时显式传 `new VmExecutionGraphEmitterOptions(EntryAliases: ["prefill.1"])`，
+或使用分别编译 prefill/inference 产物的双产物重载。
+CPU `sourceOnly: true` 加显式的 `CpuVmExecutionEnvironment(artifact => staticCode)`
+保留静态代码发布，不要求运行时编译。VM target 和指令配置 XML 使用开放字符串身份，
+旧枚举 target 格式的产物需要重新编译。详见[架构边界](docs/instruction-architecture.md)
+和可直接运行的 [CPU 示例](scripts/Tier0CpuExample.cs)。
+
+[RWKV GGUF 完整示例](scripts/RwkvGgufExample.cs) 串联 metadata／权重名称验证、
+调用者选择生成器、backend／优化器、GGUF 映射权重绑定、常驻资源推理和独立 session 状态回放。
+三个插件 ID 都由命令行显式指定，模型配置中的偏好不会覆盖调用者选择：
+
+```powershell
+dotnet run --file scripts\RwkvGgufExample.cs -- D:\RWKVModels\tiny-rwkv-7v0-834K-FP16.gguf rwkv7.portable cpu-vm cpu.default
+dotnet run --file scripts\RwkvGgufExample.cs -- D:\RWKVModels\tiny-rwkv-7v0-834K-FP16.gguf rwkv7.portable d3d12-vm d3d12.default
+```
+
+可选的第五个参数是逗号分隔的 token ID，默认 `34,105,110`。
+示例验证 token／logits 和状态生命周期，不包含 tokenizer 或文本生成界面。
+Phi-4 的真实权重接入继续搁置。
 
 执行项目提供只读诊断入口 `ExecutionPlanValidation.ValidatePlan(package)`，
 以及解析存储别名的 `ExecutionPlanValidation.StorageSlot(graph, id)`。
@@ -195,7 +309,7 @@ slot，但 CPU 稳态执行回退。不能将三个 Pass 全开视为通用的�
 
 ## 当前验证范围
 
-- 从兼容 rwkv.cpp 的 GGML 模型构建 RWKV-6、RWKV-7 图；
+- 从兼容 GGUF 模型构建 RWKV-6、RWKV-7 图；
 - CPU VM 编译与执行；
 - Direct3D 12 VM shader 编译与执行；
 - Phi-4 图构建以及 tokenizer/GGUF 组件。
@@ -210,7 +324,7 @@ slot，但 CPU 稳态执行回退。不能将三个 Pass 全开视为通用的�
 ```powershell
 $env:DOTNET_TieredCompilation = "0"
 dotnet test src\SharpInference.Tests\SharpInference.Tests.csproj -c Release `
-  -p:RwkvTestModelDirectory="D:\GithubRoot\rwkvcpp\tests" `
+  -p:RwkvTestModelDirectory="D:\RWKVModels" `
   --filter FullyQualifiedName~RwkvPostprocessorTests `
   --logger "console;verbosity=detailed"
 ```
@@ -238,12 +352,20 @@ dotnet test .\SharpInference.slnx
 
 ```powershell
 dotnet test .\src\SharpInference.Tests\SharpInference.Tests.csproj `
-  -p:RwkvTestModelDirectory="D:\path\to\rwkvcpp\tests"
+  -p:RwkvTestModelDirectory="D:\path\to\gguf-models"
 ```
+
+目录中需要 `tiny-rwkv-6v0-3m-FP16.gguf`、`tiny-rwkv-6v0-3m-FP32.gguf`、
+`tiny-rwkv-7v0-834K-FP16.gguf`、`tiny-rwkv-7v0-834K-FP32.gguf`。
+参考 logits 位于 `src/SharpInference.Tests/Fixtures/Rwkv`，作为测试资源嵌入，
+包括原始 rwkv.cpp 最后一步参考，以及独立 CPU rwkv.cpp 在 FP16/FP32 下
+逐 token 执行 `"in`（34、105、110）的输出。测试覆盖全部四模型的 CPU/D3D12
+数值回归和双会话交错隔离，逐步参考及原始最终参考均保持 0.0011 MAE 上限，
+无需外部 GGML 目录或 rwkv.cpp 安装。
 
 也可以在 Visual Studio 测试资源管理器中直接运行或调试，无需传入属性。
 共享[模型配置](src/SharpInference.Tests/RwkvTestModels.cs)中的默认目录为
-`D:\GithubRoot\rwkvcpp\tests`，显式构建属性 `RwkvTestModelDirectory` 优先。
+`D:\RWKVModels`，显式构建属性 `RwkvTestModelDirectory` 优先。
 未配置属性且默认目录不存在时，模型测试显示跳过及原因；显式路径无效、
 模型文件或参考 logits 缺失时测试失败，不回退到默认目录。
 修改构建属性或默认目录后，请重新构建并刷新测试发现。
@@ -263,9 +385,9 @@ expected-logits 文件。
 | `src/SharpInference.Models.Phi4` | Phi-4 图与模型组件 |
 | `src/SharpInference.Instructions*` | 指令合同、选择支持及 CPU/D3D12 实现；复用图层值合同 |
 | `src/SharpInference.Vm` | VM 程序契约 |
-| `src/SharpInference.Vm.Optimization` | 转换、具体指令选择、编译、优化策略与 VM 发射；消费两种阶段图 |
-| `src/SharpInference.Backends.CpuVm` | CPU VM 编译器与执行器 |
-| `src/SharpInference.Backends.D3D12Vm` | D3D12 VM 编译器与执行器 |
+| `src/SharpInference.Vm.Optimization` | 中立的 backend/优化器注册表及可复用转换、选择、Pass 和 VM 发射机制 |
+| `src/SharpInference.Backends.CpuVm` | CPU backend 插件、优化器注册、编译器、产物、执行环境与执行器 |
+| `src/SharpInference.Backends.D3D12Vm` | D3D12 backend 插件、dispatch/启动策略、编译器、产物、常驻资源环境与执行器 |
 | `src/SharpInference.Tests` | 图、Emitter 与端到端推理测试 |
 | `tools/GraphView` | 逻辑图和执行图 XML 查看器 |
 

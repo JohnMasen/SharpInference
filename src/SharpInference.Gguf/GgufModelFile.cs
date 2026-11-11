@@ -92,7 +92,10 @@ public sealed unsafe class GgufModelFile : IDisposable
     private readonly byte* pointer;
     private bool disposed;
 
+    internal void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(disposed, this);
+
     private GgufModelFile(
+        GgufModelStructure structure,
         string path,
         IReadOnlyDictionary<string, object> metadata,
         IReadOnlyDictionary<string, GgufModelTensor> tensors,
@@ -100,6 +103,7 @@ public sealed unsafe class GgufModelFile : IDisposable
         MemoryMappedViewAccessor accessor,
         byte* pointer)
     {
+        Structure = structure;
         Path = path;
         Metadata = metadata;
         Tensors = tensors;
@@ -113,6 +117,8 @@ public sealed unsafe class GgufModelFile : IDisposable
     {
         get;
     }
+
+    public GgufModelStructure Structure { get; }
 
     /// <summary>Gets the GGUF metadata values keyed by metadata name.</summary>
     public IReadOnlyDictionary<string, object> Metadata
@@ -132,9 +138,42 @@ public sealed unsafe class GgufModelFile : IDisposable
     public static GgufModelFile Open(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        path = System.IO.Path.GetFullPath(path);
         using var stream = new FileStream(
             path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20,
             FileOptions.RandomAccess);
+        return MapWeights(stream, ReadStructure(stream, path));
+    }
+
+    /// <summary>Reads metadata and validates tensor storage ranges without mapping weights.</summary>
+    public static GgufModelStructure ReadStructure(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        path = System.IO.Path.GetFullPath(path);
+        using var stream = new FileStream(
+            path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20,
+            FileOptions.RandomAccess);
+        return ReadStructure(stream, path);
+    }
+
+    /// <summary>Maps weights using an existing structure; rejects visibly changed files.</summary>
+    public static GgufModelFile Open(GgufModelStructure structure)
+    {
+        ArgumentNullException.ThrowIfNull(structure);
+        using var stream = new FileStream(
+            structure.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20,
+            FileOptions.RandomAccess);
+        if (stream.Length != structure.FileLength ||
+            File.GetLastWriteTimeUtc(structure.Path) != structure.LastWriteTimeUtc)
+        {
+            throw new InvalidDataException("The GGUF file changed after its structure was read.");
+        }
+
+        return MapWeights(stream, structure);
+    }
+
+    private static GgufModelStructure ReadStructure(FileStream stream, string path)
+    {
         using var reader = new BinaryReader(stream, Utf8, leaveOpen: true);
         if (reader.ReadUInt32() != Magic || reader.ReadUInt32() != SupportedVersion)
         {
@@ -202,32 +241,48 @@ public sealed unsafe class GgufModelFile : IDisposable
 
         var dataStart = Align(stream.Position, alignment);
         var fileLength = stream.Length;
+        var tensors = new Dictionary<string, GgufTensorDescriptor>(tensorCount, StringComparer.Ordinal);
+        foreach (var descriptor in descriptors)
+        {
+            var byteLength = GetByteLength(descriptor.Type, descriptor.Dimensions);
+            var absoluteOffset = checked(dataStart + checked((long)descriptor.Offset));
+            if (absoluteOffset < dataStart || absoluteOffset > fileLength ||
+                byteLength > fileLength - absoluteOffset)
+            {
+                throw new InvalidDataException($"Tensor '{descriptor.Name}' exceeds the GGUF file.");
+            }
 
+            tensors.Add(descriptor.Name, new GgufTensorDescriptor(
+                descriptor.Name, descriptor.Type, Array.AsReadOnly(descriptor.Dimensions),
+                absoluteOffset, byteLength));
+        }
+        return new GgufModelStructure(
+            path, fileLength, File.GetLastWriteTimeUtc(path),
+            new ReadOnlyDictionary<string, object>(metadata),
+            new ReadOnlyDictionary<string, GgufTensorDescriptor>(tensors));
+    }
+
+    private static GgufModelFile MapWeights(FileStream stream, GgufModelStructure structure)
+    {
         var mapping = MemoryMappedFile.CreateFromFile(
-            path, FileMode.Open, null, 0, MemoryMappedFileAccess.Read);
+            stream, null, 0, MemoryMappedFileAccess.Read, HandleInheritability.None, leaveOpen: true);
         MemoryMappedViewAccessor? accessor = null;
         byte* pointer = null;
         try
         {
             accessor = mapping.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
             accessor.SafeMemoryMappedViewHandle.AcquirePointer(ref pointer);
-            var tensors = new Dictionary<string, GgufModelTensor>(tensorCount, StringComparer.Ordinal);
-            foreach (var descriptor in descriptors)
+            var tensors = new Dictionary<string, GgufModelTensor>(structure.Tensors.Count, StringComparer.Ordinal);
+            foreach (var descriptor in structure.Tensors.Values)
             {
-                var byteLength = GetByteLength(descriptor.Type, descriptor.Dimensions);
-                var absoluteOffset = checked(dataStart + checked((long)descriptor.Offset));
-                if (absoluteOffset < dataStart || byteLength > fileLength - absoluteOffset)
-                {
-                    throw new InvalidDataException($"Tensor '{descriptor.Name}' exceeds the GGUF file.");
-                }
-
                 tensors.Add(descriptor.Name, new GgufModelTensor(
-                    descriptor.Name, descriptor.Type, descriptor.Dimensions,
-                    absoluteOffset, byteLength, pointer));
+                    descriptor.Name, descriptor.Type, descriptor.Dimensions.ToArray(),
+                    descriptor.AbsoluteOffset, descriptor.ByteLength, pointer));
             }
             return new GgufModelFile(
-                System.IO.Path.GetFullPath(path),
-                new ReadOnlyDictionary<string, object>(metadata),
+                structure,
+                structure.Path,
+                structure.Metadata,
                 new ReadOnlyDictionary<string, GgufModelTensor>(tensors),
                 mapping, accessor, pointer);
         }
@@ -252,7 +307,12 @@ public sealed unsafe class GgufModelFile : IDisposable
     public T GetMetadata<T>(string key)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        if (!Metadata.TryGetValue(key, out var value))
+        return ReadMetadata<T>(Metadata, key);
+    }
+
+    internal static T ReadMetadata<T>(IReadOnlyDictionary<string, object> metadata, string key)
+    {
+        if (!metadata.TryGetValue(key, out var value))
         {
             throw new InvalidDataException($"GGUF metadata '{key}' is missing.");
         }

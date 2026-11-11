@@ -9,7 +9,8 @@ public sealed record VmExecutionGraphEmitterOptions(
     string Abi = "vm:execution-graph:v1",
     string Entry = "forward",
     string StateSchema = "execution-graph",
-    int StateVersion = 1);
+    int StateVersion = 1,
+    IReadOnlyList<string>? EntryAliases = null);
 
 /// <summary>Emits VM definitions from selected execution implementations and storage.</summary>
 public sealed partial class VmExecutionGraphEmitter
@@ -18,19 +19,16 @@ public sealed partial class VmExecutionGraphEmitter
     private readonly ExecutionTarget instructionTarget;
     private readonly InstructionRegistry registry;
     private readonly ExecutionImplementationSelector implementationValidator;
+    private readonly IExecutionBackendPolicy policy;
 
     public VmExecutionGraphEmitter(
-        VmTarget target, IEnumerable<IInstructionCollectionProvider> instructionCollections)
+        IExecutionBackendPolicy policy, IEnumerable<IInstructionCollectionProvider> instructionCollections)
     {
-        this.target = target;
-        instructionTarget = target switch
-        {
-            VmTarget.Cpu => ExecutionTarget.Cpu,
-            VmTarget.Direct3D12 => ExecutionTarget.Direct3D12,
-            _ => throw new NotSupportedException($"No VM emitter is installed for target '{target}'."),
-        };
+        this.policy = policy ?? throw new ArgumentNullException(nameof(policy));
+        target = policy.Target;
+        instructionTarget = new(target.Architecture);
         registry = new InstructionRegistry(instructionCollections);
-        implementationValidator = new([registry]);
+        implementationValidator = new([registry], policy);
     }
 
     public IInstructionCollectionProvider InstructionCollections => registry;

@@ -40,8 +40,8 @@ public sealed class ExecutionPackageIntegrationTests
             unplanned.MainGraph.Storage.Add(resource.Id, new(ResourceStorageKind.LocalBuffer));
         }
 
-        new ExecutionImplementationSelector(Cpu).Select(unplanned, "cpu-vm");
-        Assert.Throws<InvalidDataException>(() => new VmExecutionGraphEmitter(VmTarget.Cpu, Cpu).Emit(unplanned));
+        new ExecutionImplementationSelector(Cpu, CpuExecutionBackendPolicy.Instance).Select(unplanned, "cpu-vm");
+        Assert.Throws<InvalidDataException>(() => new VmExecutionGraphEmitter(CpuExecutionBackendPolicy.Instance, Cpu).Emit(unplanned));
     }
 
     [Theory]
@@ -194,7 +194,7 @@ public sealed class ExecutionPackageIntegrationTests
                 graph.Storage.Add(resource.Id, new(ResourceStorageKind.ExternalArgument));
             }
 
-            new ExecutionImplementationSelector(Cpu).Select(package, "cpu-vm");
+            new ExecutionImplementationSelector(Cpu, CpuExecutionBackendPolicy.Instance).Select(package, "cpu-vm");
         }
         graph.Actions[0].Bindings[0] = graph.Actions[0].Bindings[0] with
         {
@@ -202,7 +202,7 @@ public sealed class ExecutionPackageIntegrationTests
         };
         if (alreadySelected)
         {
-            Assert.Throws<InvalidDataException>(() => new VmExecutionGraphEmitter(VmTarget.Cpu, Cpu).Emit(package));
+            Assert.Throws<InvalidDataException>(() => new VmExecutionGraphEmitter(CpuExecutionBackendPolicy.Instance, Cpu).Emit(package));
         }
         else
         {

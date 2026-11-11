@@ -45,7 +45,7 @@ public sealed class ExecutionPackageTests
                 .RequirePrecision(ElementType.Float32, ElementType.Float32);
         }
 
-        var converter = new DefaultExecutionGraphConverter([new HalfArithmeticInstruction()]);
+        var converter = new TestExecutionGraphConverter([new HalfArithmeticInstruction()]);
         if (requireFloat32)
         {
             Assert.Throws<NotSupportedException>(() => converter.Convert(source, new("test", "cpu-vm")));
@@ -71,7 +71,7 @@ public sealed class ExecutionPackageTests
     public void CpuEmitterConsumesTheSelectedImplementationAndPreservesScope()
     {
         var execution = Convert(Pass());
-        var program = new VmExecutionGraphEmitter(VmTarget.Cpu,
+        var program = new VmExecutionGraphEmitter(CpuExecutionBackendPolicy.Instance,
             [new CpuFloat32InstructionCollection()]).Emit(execution);
         Assert.All(program.Slots, slot => Assert.Equal(VmSlotScope.Local, slot.Scope));
         Assert.Empty(program.State.Entries);
@@ -83,7 +83,7 @@ public sealed class ExecutionPackageTests
     {
         var execution = Convert(Pass());
         Assert.IsType<ExecutionOperation>(execution.MainGraph!.Actions[0]).SelectedImplementation = null;
-        Assert.Throws<InvalidDataException>(() => new VmExecutionGraphEmitter(VmTarget.Cpu,
+        Assert.Throws<InvalidDataException>(() => new VmExecutionGraphEmitter(CpuExecutionBackendPolicy.Instance,
             [new CpuFloat32InstructionCollection()]).Emit(execution));
     }
 
@@ -110,7 +110,7 @@ public sealed class ExecutionPackageTests
         second.Bind("input", middle, ResourceAccess.Read);
         second.Bind("output", output, ResourceAccess.Write);
         var execution = Convert(new(main, child));
-        var program = new VmExecutionGraphEmitter(VmTarget.Cpu,
+        var program = new VmExecutionGraphEmitter(CpuExecutionBackendPolicy.Instance,
             [new CpuFloat32InstructionCollection()]).Emit(execution);
         Assert.Equal(2, program.Definitions.Count);
         var calls = program.Definitions.Single(definition => definition.Id == "graph.main").Nodes;
@@ -124,8 +124,8 @@ public sealed class ExecutionPackageTests
     public void GpuEmissionHasSelectedDispatchAndCompletionBarrier()
     {
         IInstructionCollectionProvider[] providers = [new GpuFloat32InstructionCollection()];
-        var execution = new DefaultExecutionGraphConverter(providers).Convert(Pass(), new("test", "d3d12-vm"));
-        var program = new VmExecutionGraphEmitter(VmTarget.Direct3D12, providers).Emit(execution);
+        var execution = new TestExecutionGraphConverter(providers).Convert(Pass(), new("test", "d3d12-vm"));
+        var program = new VmExecutionGraphEmitter(D3D12ExecutionBackendPolicy.Instance, providers).Emit(execution);
         var orchestration = Assert.Single(program.Definitions, definition => definition.Kind == VmDefinitionKind.Orchestration);
         Assert.IsType<VmDispatch>(orchestration.Nodes[0].Instruction);
         Assert.IsType<VmBarrier>(orchestration.Nodes[1].Instruction);
@@ -150,7 +150,7 @@ public sealed class ExecutionPackageTests
         }
 
         var package = new ExecutionGraphPackage(graph);
-        new ExecutionImplementationSelector([new CpuFloat32InstructionCollection()]).Select(package, "cpu-vm");
+        new ExecutionImplementationSelector([new CpuFloat32InstructionCollection()], TestBackendPolicies.For("cpu-vm")).Select(package, "cpu-vm");
         var loaded = ExecutionGraphPackageXml.Deserialize(ExecutionGraphPackageXml.Serialize(package));
         Assert.Equal(2, Assert.IsType<ExecutionOperation>(loaded.MainGraph!.Actions[0]).Sources.Count);
         Assert.IsType<ExecutionOperation>(graph.Actions[0]).Sources.Clear();
@@ -171,7 +171,7 @@ public sealed class ExecutionPackageTests
     }
 
     private static ExecutionGraphPackage Convert(LogicalGraphPackage source) =>
-        new DefaultExecutionGraphConverter([new CpuFloat32InstructionCollection()])
+        new TestExecutionGraphConverter([new CpuFloat32InstructionCollection()])
             .Convert(source, new("test", "cpu-vm"));
 
     private sealed class HalfArithmeticInstruction : Instruction, IInstructionCollectionProvider

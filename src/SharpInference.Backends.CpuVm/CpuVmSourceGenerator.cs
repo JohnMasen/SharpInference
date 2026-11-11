@@ -26,6 +26,10 @@ internal sealed class CpuVmSourceGenerator
         {
             throw new NotSupportedException("CPU VM requires a CPU program.");
         }
+        if (program.Definitions.Any(definition => definition.Kind == VmDefinitionKind.Kernel))
+        {
+            throw new NotSupportedException("CPU VM does not support kernel definitions.");
+        }
 
         this.program = program;
         this.contracts = contracts ?? program;

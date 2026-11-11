@@ -6,12 +6,17 @@ using SharpInference.Graphs;
 namespace SharpInference.Vm;
 
 /// <summary>Identifies the execution backend of a VM program.</summary>
-public enum VmTarget
+public readonly record struct VmTarget
 {
-    /// <summary>Executes on the CPU backend.</summary>
-    Cpu,
-    /// <summary>Executes on the Direct3D12 GPU backend.</summary>
-    Direct3D12
+    public VmTarget(string architecture)
+    {
+        Architecture = new ExecutionTarget(architecture).Architecture;
+    }
+
+    public string Architecture { get; }
+    public static VmTarget Cpu { get; } = new(ExecutionTarget.Cpu.Architecture);
+    public static VmTarget Direct3D12 { get; } = new(ExecutionTarget.Direct3D12.Architecture);
+    public override string ToString() => Architecture;
 }
 /// <summary>Identifies the scalar representation stored in a VM tensor.</summary>
 public enum VmElementType
@@ -471,7 +476,7 @@ public sealed class VmProgram
     /// <summary>Snapshots the supplied artifact contracts and validates the resulting VM program.</summary>
     /// <param name="name">The VM artifact name.</param>
     /// <param name="abi">The model/application binary interface identifier.</param>
-    /// <param name="target">The CPU or Direct3D12 VM execution backend.</param>
+    /// <param name="target">The execution architecture identity supplied by the backend.</param>
     /// <param name="slots">The declared program resources in executable buffer order.</param>
     /// <param name="definitions">The callable definitions contained in the program.</param>
     /// <param name="entries">The named entry points and their program-slot argument bindings.</param>

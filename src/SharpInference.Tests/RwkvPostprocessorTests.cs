@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using SharpInference.Gguf;
 using SharpInference.Architectures.Rwkv6;
 using SharpInference.Architectures.Rwkv7;
 using SharpInference.Backends.CpuVm;
@@ -37,19 +38,20 @@ public sealed class RwkvPostprocessorTests(ITestOutputHelper output)
         var directory = RwkvTestModels.GetDirectory();
 
         var model = architecture == "rwkv-6" ? "6v0-3m" : "7v0-834K";
-        using var catalog = GgmlModelFile.Open(Path.Combine(directory, $"tiny-rwkv-{model}-FP32.bin"));
+        using var catalog = GgufModelTensorCatalog.Open(Path.Combine(directory, $"tiny-rwkv-{model}-FP32.gguf"));
         var logical = architecture == "rwkv-6"
             ? new PortableRwkv6GraphProvider().Build(catalog)
             : new PortableRwkv7GraphProvider().Build(catalog);
         var backend = gpu ? "d3d12-vm" : "cpu-vm";
         var compilation = new ExecutionGraphCompilationContext(architecture, backend);
-        var expected = MemoryMarshal.Cast<byte, float>(
-            File.ReadAllBytes(Path.Combine(directory, $"expected-logits-{model}.bin"))).ToArray();
+        var expected = RwkvTestModels.ReadExpectedLogits(model);
         IInstructionCollectionProvider[] providers = gpu
             ? [new GpuFloat32InstructionCollection(), new GpuFloat16InstructionCollection()]
             : [new CpuFloat32InstructionCollection(), new CpuFloat16InstructionCollection()];
-        var original = new DefaultExecutionGraphConverter(providers).Convert(logical, compilation);
-        var emitter = new VmExecutionGraphEmitter(gpu ? VmTarget.Direct3D12 : VmTarget.Cpu, providers);
+        IExecutionBackendPolicy policy = gpu
+            ? D3D12ExecutionBackendPolicy.Instance : CpuExecutionBackendPolicy.Instance;
+        var original = new DefaultExecutionGraphConverter(providers, policy).Convert(logical, compilation);
+        var emitter = new VmExecutionGraphEmitter(policy, providers);
         float[][]? baseline = null;
 
         output.WriteLine("BENCH_HEADER,Model,Backend,Reverse,Mask,Slots,Kernels,Dependencies,PassMs,EmitMs,CompileMs,ExecutorMs,ForwardMeanMs,ForwardMedianMs,ForwardP95Ms,LogitsMae");

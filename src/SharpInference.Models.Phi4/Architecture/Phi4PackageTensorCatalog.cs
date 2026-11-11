@@ -215,12 +215,7 @@ public sealed class Phi4PackageGraphReader : IModelReader
         try
         {
             var text = package.Text;
-            var parameters = new Phi4TextGraphParameters(checked((int)text.GetMetadata<uint>("phi3.block_count")),
-                checked((int)text.GetMetadata<uint>("phi3.attention.head_count")),
-                checked((int)text.GetMetadata<uint>("phi3.attention.head_count_kv")),
-                text.Metadata.ContainsKey("phi3.rope.dimension_count") ? checked((int)text.GetMetadata<uint>("phi3.rope.dimension_count")) : 96,
-                text.GetMetadata<float>("phi3.rope.freq_base"), text.GetMetadata<float>("phi3.attention.layer_norm_rms_epsilon"),
-                text.GetMetadata<float>("phi3.rope.scaling.attn_factor"));
+            var parameters = ReadParameters(text.Structure);
             return new Phi4PackageTensorCatalog(package.Directory, parameters,
                 new GgufCatalog(package.Text), new GgufCatalog(package.Omni), new GgufCatalog(package.VisionAdapter),
                 new GgufCatalog(package.SpeechAdapter), package.Tokenizer,
@@ -239,6 +234,16 @@ public sealed class Phi4PackageGraphReader : IModelReader
             throw;
         }
     }
+
+    internal static Phi4TextGraphParameters ReadParameters(GgufModelStructure text) =>
+        new(checked((int)text.GetMetadata<uint>("phi3.block_count")),
+            checked((int)text.GetMetadata<uint>("phi3.attention.head_count")),
+            checked((int)text.GetMetadata<uint>("phi3.attention.head_count_kv")),
+            text.Metadata.ContainsKey("phi3.rope.dimension_count")
+                ? checked((int)text.GetMetadata<uint>("phi3.rope.dimension_count")) : 96,
+            text.GetMetadata<float>("phi3.rope.freq_base"),
+            text.GetMetadata<float>("phi3.attention.layer_norm_rms_epsilon"),
+            text.GetMetadata<float>("phi3.rope.scaling.attn_factor"));
 
     private sealed class GgufCatalog : IModelFile
     {

@@ -28,13 +28,16 @@ public sealed record InstructionImplementationId
 }
 
 /// <summary>Selects a concrete instruction implementation for an execution target.</summary>
-public abstract record InstructionExecutionConfiguration
+public sealed record InstructionExecutionConfiguration
 {
     /// <summary>Creates an execution configuration for a nonnull implementation identity.</summary>
+    /// <param name="target">The execution architecture identity supplied by the backend.</param>
     /// <param name="implementation">The identity of the selected execution implementation.</param>
-    protected InstructionExecutionConfiguration(InstructionImplementationId implementation)
+    public InstructionExecutionConfiguration(ExecutionTarget target, InstructionImplementationId implementation)
     {
         ArgumentNullException.ThrowIfNull(implementation);
+        ArgumentException.ThrowIfNullOrWhiteSpace(target.Architecture);
+        Target = target;
         Implementation = implementation;
     }
 
@@ -44,28 +47,8 @@ public abstract record InstructionExecutionConfiguration
         get;
     }
     /// <summary>Gets the execution architecture required by this contract.</summary>
-    public abstract ExecutionTarget Target
+    public ExecutionTarget Target
     {
         get;
     }
-}
-
-/// <summary>Selects an instruction implementation for managed CPU execution.</summary>
-public sealed record CpuInstructionExecutionConfiguration : InstructionExecutionConfiguration
-{
-    /// <summary>Selects the specified implementation for managed CPU execution.</summary>
-    /// <param name="implementation">The identity of the selected execution implementation.</param>
-    public CpuInstructionExecutionConfiguration(InstructionImplementationId implementation) : base(implementation) { }
-    /// <inheritdoc/>
-    public override ExecutionTarget Target => ExecutionTarget.Cpu;
-}
-
-/// <summary>Selects an instruction implementation for Direct3D12 execution.</summary>
-public sealed record D3D12InstructionExecutionConfiguration : InstructionExecutionConfiguration
-{
-    /// <summary>Selects the specified implementation for Direct3D12 execution.</summary>
-    /// <param name="implementation">The identity of the selected execution implementation.</param>
-    public D3D12InstructionExecutionConfiguration(InstructionImplementationId implementation) : base(implementation) { }
-    /// <inheritdoc/>
-    public override ExecutionTarget Target => ExecutionTarget.Direct3D12;
 }

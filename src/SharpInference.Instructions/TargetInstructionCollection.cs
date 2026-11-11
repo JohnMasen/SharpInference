@@ -3,7 +3,7 @@ namespace SharpInference.Instructions;
 
 /// <summary>Filters a provider's collections, implementations, and graph mappings to one architecture.</summary>
 /// <param name="provider">The instruction collection provider to filter.</param>
-/// <param name="target">The CPU or Direct3D12 VM execution backend.</param>
+/// <param name="target">The execution architecture identity supplied by the backend.</param>
 public sealed class TargetInstructionCollection(IInstructionCollectionProvider provider, ExecutionTarget target)
     : IInstructionCollectionProvider, IInstructionOptimizationProvider, IGraphInstructionProvider
 {

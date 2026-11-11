@@ -1,3 +1,5 @@
+using SharpInference.Graphs.Execution;
+
 namespace SharpInference.Instructions;
 
 /// <summary>Defines GPU matrix-multiplication implementation identities and launch dimensions.</summary>
@@ -9,25 +11,25 @@ public static class GpuMatrixMultiplyExecution
     public const uint TileSize = 8;
 
     /// <summary>Gets the implementation assigning each output's reduction to one GPU thread.</summary>
-    public static D3D12InstructionExecutionConfiguration Serial
+    public static InstructionExecutionConfiguration Serial
     {
         get;
     } =
-        new(new("serial-matrix-multiply"));
+        new(ExecutionTarget.Direct3D12, new("serial-matrix-multiply"));
 
     /// <summary>Gets the implementation using a thread group to cooperate on each output reduction.</summary>
-    public static D3D12InstructionExecutionConfiguration Cooperative
+    public static InstructionExecutionConfiguration Cooperative
     {
         get;
     } =
-        new(new("cooperative-matrix-multiply"));
+        new(ExecutionTarget.Direct3D12, new("cooperative-matrix-multiply"));
 
     /// <summary>Gets the implementation using an 8-by-8 thread group and shared-memory tiles.</summary>
-    public static D3D12InstructionExecutionConfiguration Tiled
+    public static InstructionExecutionConfiguration Tiled
     {
         get;
     } =
-        new(new("tiled-matrix-multiply-8x8"));
+        new(ExecutionTarget.Direct3D12, new("tiled-matrix-multiply-8x8"));
 
     /// <summary>Computes a two-dimensional cooperative dispatch grid within GPU indexing limits.</summary>
     /// <param name="outputElements">The positive number of output elements requiring cooperative reduction groups.</param>

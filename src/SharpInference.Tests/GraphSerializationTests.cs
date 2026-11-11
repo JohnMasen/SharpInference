@@ -146,7 +146,7 @@ public sealed class GraphSerializationTests
         var source = Residual();
         var restored = LogicalGraphPackageXml.Deserialize(LogicalGraphPackageXml.Serialize(source));
         IInstructionCollectionProvider[] providers = [new CpuFloat32InstructionCollection()];
-        var emitter = new VmExecutionGraphEmitter(VmTarget.Cpu, providers);
+        var emitter = new VmExecutionGraphEmitter(TestBackendPolicies.For(VmTarget.Cpu), providers);
         var compiler = new CpuVmCompiler(providers);
         var first = emitter.Emit(Convert(source));
         var execution = Convert(restored);
@@ -176,5 +176,5 @@ public sealed class GraphSerializationTests
     }
 
     private static ExecutionGraphPackage Convert(LogicalGraphPackage source) =>
-        new DefaultExecutionGraphConverter([new CpuFloat32InstructionCollection()]).Convert(source, new("test", "cpu-vm"));
+        new TestExecutionGraphConverter([new CpuFloat32InstructionCollection()]).Convert(source, new("test", "cpu-vm"));
 }

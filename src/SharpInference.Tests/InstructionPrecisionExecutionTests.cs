@@ -69,8 +69,8 @@ public sealed class InstructionPrecisionExecutionTests
         add.Bind("input", middle, ResourceAccess.Read).Bind("bias", bias, ResourceAccess.Read)
             .Bind("output", output, ResourceAccess.Write);
         add.Precision = new(ElementType.Float32, ElementType.Float32);
-        var package = new DefaultExecutionGraphConverter(providers).Convert(new(graph),
+        var package = new TestExecutionGraphConverter(providers).Convert(new(graph),
             new("test", target == VmTarget.Cpu ? "cpu-vm" : "d3d12-vm"));
-        return package.Compile(target, providers);
+        return package.Compile(TestBackendPolicies.For(target), providers);
     }
 }

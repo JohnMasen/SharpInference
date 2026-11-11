@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SharpInference.Graphs.Core\SharpInference.Graphs.Core.csproj" />
+    <ProjectReference Include="..\SharpInference.ModelLoading\SharpInference.ModelLoading.csproj" />
     <ProjectReference Include="..\SharpInference.Graphs\SharpInference.Graphs.csproj" />
     <ProjectReference Include="..\SharpInference.Instructions\SharpInference.Instructions.csproj" />
     <ProjectReference Include="..\SharpInference.Vm\SharpInference.Vm.csproj" />
@@ -34,11 +35,15 @@
     <ProjectReference Include="..\SharpInference.Models.Rwkv\SharpInference.Models.Rwkv.csproj" />
     <ProjectReference Include="..\SharpInference.Models.Phi4\SharpInference.Models.Phi4.csproj" />
     <ProjectReference Include="..\SharpInference.Models.Phi4.D3D12\SharpInference.Models.Phi4.D3D12.csproj" />
-    <ProjectReference Include="..\SharpInference.Models.Ggml\SharpInference.Models.Ggml.csproj" />
+    <ProjectReference Include="..\SharpInference.Gguf\SharpInference.Gguf.csproj" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(RwkvTestModelDirectory)' != ''">
     <AssemblyMetadata Include="RwkvTestModelDirectory" Value="$(RwkvTestModelDirectory)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Fixtures\Rwkv\expected-logits-*.bin" />
   </ItemGroup>
 
   <ItemGroup>
