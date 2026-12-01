@@ -1,33 +1,21 @@
 namespace SharpInference;
 
-public enum RwkvTensorDataType : uint
+/// <summary>Identifies the floating-point storage format used by a model tensor.</summary>
+public enum TensorDataType : uint
 {
+    /// <summary>IEEE 754 single-precision storage.</summary>
     Float32 = 0,
+    /// <summary>IEEE 754 half-precision storage.</summary>
     Float16 = 1,
 }
 
-public sealed record RwkvModelMetadata(
-    int VocabularySize,
-    int EmbeddingSize,
-    int LayerCount,
-    int HeadCount,
-    int HeadSize,
-    string ArchitectureId)
-{
-    public ModelMetadata ToModelMetadata() => new(
-        ArchitectureId,
-        new Dictionary<string, long>(StringComparer.Ordinal)
-        {
-            ["vocabulary"] = VocabularySize,
-            ["embedding"] = EmbeddingSize,
-            ["layers"] = LayerCount,
-            ["attentionHeads"] = HeadCount,
-            ["attentionHeadSize"] = HeadSize,
-        });
-}
-
+/// <summary>Stores an architecture identifier and named model dimensions and attributes.</summary>
 public sealed class ModelMetadata
 {
+    /// <summary>Creates model metadata and validates all supplied keys and values.</summary>
+    /// <param name="architectureId">The non-empty architecture identifier.</param>
+    /// <param name="dimensions">Optional positive model dimensions keyed by name.</param>
+    /// <param name="attributes">Optional non-empty model attributes keyed by name.</param>
     public ModelMetadata(
         string architectureId,
         IReadOnlyDictionary<string, long>? dimensions = null,
@@ -41,101 +29,162 @@ public sealed class ModelMetadata
         Attributes = new Dictionary<string, string>(
             attributes ?? new Dictionary<string, string>(), StringComparer.Ordinal);
         if (Dimensions.Any(value => string.IsNullOrWhiteSpace(value.Key) || value.Value <= 0))
+        {
             throw new ArgumentException("Model dimensions require names and positive values.", nameof(dimensions));
+        }
+
         if (Attributes.Any(value => string.IsNullOrWhiteSpace(value.Key) || value.Value is null))
+        {
             throw new ArgumentException("Model attributes require names and values.", nameof(attributes));
+        }
     }
 
-    public string ArchitectureId { get; }
-    public IReadOnlyDictionary<string, long> Dimensions { get; }
-    public IReadOnlyDictionary<string, string> Attributes { get; }
+    /// <summary>Gets the architecture identifier used to select model implementations.</summary>
+    public string ArchitectureId
+    {
+        get;
+    }
+    /// <summary>Gets positive model dimensions keyed by their architecture-defined names.</summary>
+    public IReadOnlyDictionary<string, long> Dimensions
+    {
+        get;
+    }
+    /// <summary>Gets additional architecture-defined string attributes.</summary>
+    public IReadOnlyDictionary<string, string> Attributes
+    {
+        get;
+    }
 }
 
+/// <summary>Exposes the metadata and typed values of one model tensor.</summary>
 public interface IModelTensor
 {
-    string Name { get; }
-    RwkvTensorDataType DataType { get; }
-    IReadOnlyList<int> Dimensions { get; }
-    ReadOnlySpan<float> FloatValues { get; }
-    ReadOnlySpan<Half> HalfValues { get; }
+    /// <summary>Gets the tensor's catalog binding name.</summary>
+    string Name
+    {
+        get;
+    }
+    /// <summary>Gets the element storage format.</summary>
+    TensorDataType DataType
+    {
+        get;
+    }
+    /// <summary>Gets the ordered tensor dimensions.</summary>
+    IReadOnlyList<int> Dimensions
+    {
+        get;
+    }
+    /// <summary>Gets the single-precision values when the tensor uses single-precision storage.</summary>
+    ReadOnlySpan<float> FloatValues
+    {
+        get;
+    }
+    /// <summary>Gets the half-precision values when the tensor uses half-precision storage.</summary>
+    ReadOnlySpan<Half> HalfValues
+    {
+        get;
+    }
 }
 
+/// <summary>Provides model-wide metadata and named tensor lookup.</summary>
 public interface IModelTensorCatalog
 {
-    int VocabularySize { get; }
-    int EmbeddingSize { get; }
-    int LayerCount { get; }
-    IReadOnlyCollection<string> Names { get; }
+    /// <summary>Gets the available tensor binding names.</summary>
+    IReadOnlyCollection<string> Names
+    {
+        get;
+    }
+    /// <summary>Looks up a named tensor without requiring that it exists.</summary>
+    /// <param name="name">The catalog binding name.</param>
+    /// <param name="tensor">The tensor when found.</param>
+    /// <returns>Whether the catalog contains the tensor.</returns>
     bool TryGet(string name, out IModelTensor tensor);
+    /// <summary>Returns a required tensor or reports that its binding is missing.</summary>
+    /// <param name="name">The catalog binding name.</param>
+    /// <returns>The matching tensor.</returns>
     IModelTensor GetRequired(string name);
 }
 
+/// <summary>Represents an opened model file and its tensor catalog.</summary>
 public interface IModelFile : IModelTensorCatalog, IDisposable
 {
-    string Path { get; }
+    /// <summary>Gets the path of the opened model file.</summary>
+    string Path
+    {
+        get;
+    }
 }
 
+/// <summary>Opens model files from paths.</summary>
 public interface IModelReader
 {
+    /// <summary>Opens a model file whose lifetime is owned by the caller.</summary>
+    /// <param name="path">The model file path.</param>
+    /// <returns>The opened tensor catalog.</returns>
     IModelFile Open(string path);
 }
 
+/// <summary>Reports whether model weights must have CPU-owned copies.</summary>
 public interface IModelWeightOwnershipPolicy
 {
-    bool RequiresCpuWeightCopy { get; }
+    /// <summary>Gets whether binding requires CPU-owned copies instead of borrowing catalog storage.</summary>
+    bool RequiresCpuWeightCopy
+    {
+        get;
+    }
 }
 
+/// <summary>Prepares a weight plan from a model tensor catalog.</summary>
 public interface IModelWeightPreflight
 {
+    /// <summary>Validates and plans weight bindings before execution resources are created.</summary>
+    /// <param name="tensors">The model tensor catalog.</param>
     void PrepareWeightPlan(IModelTensorCatalog tensors);
 }
 
+/// <summary>Exposes general metadata for a bound model.</summary>
 public interface IModel
 {
-    ModelMetadata ModelMetadata { get; }
-}
-
-public interface IRwkvModel : IModel
-{
-    RwkvModelMetadata Metadata { get; }
-    ModelMetadata IModel.ModelMetadata => Metadata.ToModelMetadata();
-}
-
-public interface IRwkvState
-{
-    string ArchitectureId { get; }
-    int ElementCount { get; }
-    IRwkvState Clone();
-    void Reset();
-    void CopyTo(Span<float> destination);
-    void Restore(ReadOnlySpan<float> source);
-}
-
-/// <summary>A named, mutable float32 state buffer; dimensions use the model's head and embedding sizes.</summary>
-public sealed record RwkvStateView(string Name, IReadOnlyList<int> Dimensions, float[] Values);
-
-/// <summary>Optional named access to the buffers underlying a state snapshot.</summary>
-public interface INamedRwkvState : IRwkvState
-{
-    IReadOnlyList<RwkvStateView> Views { get; }
-
-    /// <summary>Publish edits to view arrays to an attached backend before the next forward pass.</summary>
-    void CommitViews();
-}
-
-public interface IRwkvArchitecture
-{
-    string Id { get; }
-    bool CanLoad(IModelTensorCatalog tensors);
-    IRwkvModel Bind(IModelTensorCatalog tensors);
-    IRwkvState CreateState(IRwkvModel model);
-    void ForwardToken(IRwkvModel model, int token, IRwkvState state, Span<float> logits);
-
-    void ForwardTokens(IRwkvModel model, ReadOnlySpan<int> tokens, IRwkvState state, Span<float> logits)
+    /// <summary>Gets the bound model's architecture, dimensions and attributes.</summary>
+    ModelMetadata ModelMetadata
     {
-        foreach (var token in tokens)
-        {
-            ForwardToken(model, token, state, logits);
-        }
+        get;
     }
+}
+
+/// <summary>Defines model binding and architecture-owned state creation.</summary>
+public interface IModelArchitecture
+{
+    /// <summary>Gets the architecture identifier accepted by this implementation.</summary>
+    string Id
+    {
+        get;
+    }
+    /// <summary>Checks whether the supplied tensor catalog can be bound.</summary>
+    /// <param name="tensors">The candidate model tensors.</param>
+    /// <returns>Whether the catalog satisfies the architecture's model contract.</returns>
+    bool CanLoad(IModelTensorCatalog tensors);
+    /// <summary>Binds compatible tensors to an architecture-owned model.</summary>
+    /// <param name="tensors">The model tensors to bind.</param>
+    /// <returns>The bound model.</returns>
+    IModel Bind(IModelTensorCatalog tensors);
+    /// <summary>Creates mutable state matching the bound model.</summary>
+    /// <param name="model">The model whose state is required.</param>
+    /// <returns>A new independent state instance.</returns>
+    IModelState CreateState(IModel model);
+}
+
+/// <summary>Represents mutable model state without assuming a tensor layout or element type.</summary>
+public interface IModelState
+{
+    /// <summary>Gets the architecture identifier governing the state layout.</summary>
+    string ArchitectureId
+    {
+        get;
+    }
+    /// <summary>Creates an independent copy of the current state.</summary>
+    /// <returns>The copied state.</returns>
+    IModelState Clone();
+    /// <summary>Restores the architecture-defined initial state.</summary>
+    void Reset();
 }

@@ -1,0 +1,38 @@
+{
+  "format": "Little-endian IEEE754 Float32 logits, vocabulary size 256",
+  "tokens": [34, 105, 110],
+  "originalReferences": {
+    "source": "rwkv.cpp tests/expected-logits-{model}.bin, copied unchanged",
+    "expected-logits-6v0-3m.bin": "9613f29f834f28440f6bcb4e0c592852800d8ecd38273065b89c06b315fc0f4c",
+    "expected-logits-7v0-834K.bin": "1171f8ddfd45839ec402af55e4859155da5a0f356868a9a7f5e82d40d608d553"
+  },
+  "sequenceReferences": {
+    "sourceRepository": "https://github.com/RWKV/rwkv.cpp",
+    "localSourceCommit": "14663c83b6aba4885a47c1fba91204efc74a49d3",
+    "generator": "Independent rwkv.cpp CPU runtime, rwkv_init_from_file(source, 2, 0), rwkv_init_state, then rwkv_eval for each token, serializing all 256 Float32 logits after each step",
+    "runtimeSha256": "c9388f591f8739856d9f7c4c02a7fbb45b1aa0572a09087c3099f53612e19d6b",
+    "layout": "3 consecutive arrays of 256 logits in token order; 3072 bytes per file",
+    "files": [
+      {
+        "name": "expected-logits-6v0-3m-FP32-sequence.bin",
+        "sha256": "c798e31bfb9620fc6a350624f891a298a7cecf50f31048603ebe747ac448ee05",
+        "sourceModelSha256": "9effe428e29f2275782bff3f0dbe52594214264e6a067a9bd57743aab4efcc49"
+      },
+      {
+        "name": "expected-logits-6v0-3m-FP16-sequence.bin",
+        "sha256": "b25ca7a3d79c0e0ce9bab5b68c6432f743964fdc54cc3ed539502435e5d24c13",
+        "sourceModelSha256": "c11a656e937ccc1ab4e64498da3e4793243e25c2231aa846a30334091cdaa431"
+      },
+      {
+        "name": "expected-logits-7v0-834K-FP32-sequence.bin",
+        "sha256": "325b45e4cb78bf20d8a84c97f964359154eb0686d3b8a9bea8c78b9890166d20",
+        "sourceModelSha256": "0dce48ebe81873c1cfd6383bb4f4b259ff123b228e0c7d264ed6b1a2d547dd86"
+      },
+      {
+        "name": "expected-logits-7v0-834K-FP16-sequence.bin",
+        "sha256": "89d6abc4d2463c668b0caa7143a8a561125cfa25813338253d56bc64388882d3",
+        "sourceModelSha256": "3a7eef47b3d6c7f32d28c490486b08b4dd6c826d867394af12bd2a22749ff37f"
+      }
+    ]
+  }
+}

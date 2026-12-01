@@ -3,9 +3,16 @@ using System.Runtime.CompilerServices;
 
 namespace SharpInference.Vm;
 
+/// <summary>Configures bounded prefill and inference queues and their worker counts.</summary>
+/// <param name="PrefillQueueCapacity">The maximum number of pending prefill requests.</param>
+/// <param name="InferenceQueueCapacity">The maximum number of pending inference requests.</param>
+/// <param name="PrefillInstances">The number of independently owned prefill workers.</param>
+/// <param name="InferenceInstances">The number of independently owned inference workers.</param>
+/// <param name="MaximumPrefillTokens">The maximum token count accepted by a single prefill request.</param>
 public sealed record VmEngineOptions(int PrefillQueueCapacity, int InferenceQueueCapacity,
     int PrefillInstances = 2, int InferenceInstances = 2, int MaximumPrefillTokens = 65536)
 {
+    /// <summary>Rejects nonpositive queue capacities, worker counts, and prefill token limits.</summary>
     public void Validate()
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(PrefillQueueCapacity);
@@ -16,12 +23,17 @@ public sealed record VmEngineOptions(int PrefillQueueCapacity, int InferenceQueu
     }
 }
 
+/// <summary>Indicates that a bounded VM work queue cannot accept another request.</summary>
+/// <param name="queue">The name of the queue that rejected the request.</param>
 public sealed class VmQueueFullException(string queue) :
     InvalidOperationException($"The '{queue}' VM queue is full.")
 {
+    /// <summary>Gets the name of the queue that rejected the request.</summary>
     public string Queue { get; } = queue;
 }
 
+/// <summary>Owns separate bounded worker pools for prefill and inference operations.</summary>
+/// <typeparam name="TVm">The disposable, independently owned worker type.</typeparam>
 public sealed class VmEngine<TVm> : IAsyncDisposable where TVm : class, IDisposable
 {
     private readonly VmWorkQueue<TVm> prefill;
@@ -33,6 +45,10 @@ public sealed class VmEngine<TVm> : IAsyncDisposable where TVm : class, IDisposa
         this.inference = inference;
     }
 
+    /// <summary>Creates owned resources and worker pools, releasing partially created resources on failure.</summary>
+    /// <param name="options">The positive capacities, worker counts, and prefill token limit.</param>
+    /// <param name="prefillFactory">The factory creating a distinct owned prefill worker for each worker index.</param>
+    /// <param name="inferenceFactory">The factory creating a distinct owned inference worker for each worker index.</param>
     public static async ValueTask<VmEngine<TVm>> CreateAsync(VmEngineOptions options,
         Func<int, TVm> prefillFactory, Func<int, TVm> inferenceFactory)
     {
@@ -48,7 +64,10 @@ public sealed class VmEngine<TVm> : IAsyncDisposable where TVm : class, IDisposa
             lock (ownershipGate)
             {
                 if (owned.TryGetValue(instance, out _))
+                {
                     throw new InvalidOperationException("VM factories must return distinct, newly owned instances.");
+                }
+
                 owned.Add(instance, new object());
             }
             return instance;
@@ -63,7 +82,10 @@ public sealed class VmEngine<TVm> : IAsyncDisposable where TVm : class, IDisposa
         }
         catch (Exception creationError)
         {
-            try { await prefill.DisposeAsync().ConfigureAwait(false); }
+            try
+            {
+                await prefill.DisposeAsync().ConfigureAwait(false);
+            }
             catch (Exception cleanupError)
             {
                 throw new AggregateException("Engine construction and cleanup failed.", creationError, cleanupError);
@@ -72,13 +94,26 @@ public sealed class VmEngine<TVm> : IAsyncDisposable where TVm : class, IDisposa
         }
     }
 
+    /// <summary>Processes prefill work through the dedicated worker pool.</summary>
+    /// <param name="operation">The asynchronous callback owning the reserved worker until completion.</param>
+    /// <param name="cancellationToken">The token used to cancel queued or active work.</param>
+    /// <typeparam name="TResult">The result returned by the queued callback.</typeparam>
+    /// <returns>The callback result after execution on an exclusively reserved prefill worker.</returns>
+    /// <exception cref="VmQueueFullException">The bounded prefill queue cannot accept the request.</exception>
     public ValueTask<TResult> PrefillAsync<TResult>(Func<TVm, CancellationToken, ValueTask<TResult>> operation,
         CancellationToken cancellationToken = default) => prefill.Submit(operation, cancellationToken);
 
     // Each queued callback owns its instance until execution and cleanup complete.
+    /// <summary>Submits generation work to the inference queue while reserving its worker until the callback completes.</summary>
+    /// <param name="generation">The asynchronous generation callback owning a worker until it completes.</param>
+    /// <param name="cancellationToken">The token used to cancel queued or active work.</param>
+    /// <typeparam name="TResult">The result returned by the queued callback.</typeparam>
+    /// <returns>The callback result after execution on an exclusively reserved inference worker.</returns>
+    /// <exception cref="VmQueueFullException">The bounded inference queue cannot accept the request.</exception>
     public ValueTask<TResult> InferenceAsync<TResult>(Func<TVm, CancellationToken, ValueTask<TResult>> generation,
         CancellationToken cancellationToken = default) => inference.Submit(generation, cancellationToken);
 
+    /// <summary>Stops accepting work, waits for active operations, and releases owned resources.</summary>
     public async ValueTask DisposeAsync() =>
         await Task.WhenAll(prefill.DisposeAsync().AsTask(), inference.DisposeAsync().AsTask()).ConfigureAwait(false);
 }
@@ -112,7 +147,10 @@ internal sealed class VmWorkQueue<TVm> : IAsyncDisposable where TVm : class, IDi
             {
                 var instance = factory(index) ?? throw new InvalidOperationException("A VM factory returned null.");
                 if (!instances.Add(instance))
+                {
                     throw new InvalidOperationException("A VM factory returned an already owned instance.");
+                }
+
                 created.Add(instance);
             }
         }
@@ -121,12 +159,21 @@ internal sealed class VmWorkQueue<TVm> : IAsyncDisposable where TVm : class, IDi
             var errors = new List<Exception> { creationError };
             foreach (var instance in created)
             {
-                try { instance.Dispose(); }
-                catch (Exception error) { errors.Add(error); }
+                try
+                {
+                    instance.Dispose();
+                }
+                catch (Exception error)
+                {
+                    errors.Add(error);
+                }
             }
             stopping.Dispose();
             if (errors.Count > 1)
+            {
                 throw new AggregateException("VM queue construction and cleanup failed.", errors);
+            }
+
             throw;
         }
         workers = created.Select((instance, index) => Task.Run(() => RunWorker(index, instance))).ToArray();
@@ -140,7 +187,10 @@ internal sealed class VmWorkQueue<TVm> : IAsyncDisposable where TVm : class, IDi
         lock (gate)
         {
             if (fatalError is not null)
+            {
                 throw new InvalidOperationException($"The '{name}' VM queue failed.", fatalError);
+            }
+
             ObjectDisposedException.ThrowIf(shutdown is not null, this);
             var request = new Request<TResult>(operation, cancellationToken);
             if (!requests.Writer.TryWrite(request))
@@ -169,7 +219,11 @@ internal sealed class VmWorkQueue<TVm> : IAsyncDisposable where TVm : class, IDi
                 {
                     var failed = instance!;
                     instance = null;
-                    lock (gate) instances.Remove(failed);
+                    lock (gate)
+                    {
+                        instances.Remove(failed);
+                    }
+
                     failed.Dispose();
                     if (!stopping.IsCancellationRequested)
                     {
@@ -178,7 +232,10 @@ internal sealed class VmWorkQueue<TVm> : IAsyncDisposable where TVm : class, IDi
                         lock (gate)
                         {
                             if (!instances.Add(replacement))
+                            {
                                 throw new InvalidOperationException("A VM factory reused an active instance during recovery.");
+                            }
+
                             instance = replacement;
                         }
                     }
@@ -192,7 +249,10 @@ internal sealed class VmWorkQueue<TVm> : IAsyncDisposable where TVm : class, IDi
             {
                 fatalError ??= error;
                 requests.Writer.TryComplete();
-                try { stopping.Cancel(); }
+                try
+                {
+                    stopping.Cancel();
+                }
                 catch (Exception cancellationError)
                 {
                     failure = new AggregateException("VM worker and cancellation callbacks failed.",
@@ -200,15 +260,27 @@ internal sealed class VmWorkQueue<TVm> : IAsyncDisposable where TVm : class, IDi
                     fatalError = failure;
                 }
             }
-            while (requests.Reader.TryRead(out var request)) request.Reject(failure);
-            if (!ReferenceEquals(failure, error)) throw failure;
+            while (requests.Reader.TryRead(out var request))
+            {
+                request.Reject(failure);
+            }
+
+            if (!ReferenceEquals(failure, error))
+            {
+                throw failure;
+            }
+
             throw;
         }
         finally
         {
             if (instance is not null)
             {
-                lock (gate) instances.Remove(instance);
+                lock (gate)
+                {
+                    instances.Remove(instance);
+                }
+
                 instance.Dispose();
             }
         }
@@ -227,17 +299,31 @@ internal sealed class VmWorkQueue<TVm> : IAsyncDisposable where TVm : class, IDi
     {
         requests.Writer.TryComplete();
         List<Exception>? errors = null;
-        try { stopping.Cancel(); }
-        catch (Exception error) { (errors ??= []).Add(error); }
+        try
+        {
+            stopping.Cancel();
+        }
+        catch (Exception error)
+        {
+            (errors ??= []).Add(error);
+        }
         var completion = Task.WhenAll(workers);
-        try { await completion.ConfigureAwait(false); }
+        try
+        {
+            await completion.ConfigureAwait(false);
+        }
         catch (Exception error)
         {
             (errors ??= []).Add(completion.Exception ?? error);
         }
-        finally { stopping.Dispose(); }
+        finally
+        {
+            stopping.Dispose();
+        }
         if (errors is not null)
+        {
             throw new AggregateException("VM queue shutdown failed.", errors);
+        }
     }
 
     private abstract class Request
@@ -263,7 +349,9 @@ internal sealed class VmWorkQueue<TVm> : IAsyncDisposable where TVm : class, IDi
             registration = caller.Register(() =>
             {
                 if (Interlocked.CompareExchange(ref state, 2, 0) == 0)
+                {
                     completion.TrySetCanceled(caller);
+                }
             });
         }
 
@@ -283,8 +371,15 @@ internal sealed class VmWorkQueue<TVm> : IAsyncDisposable where TVm : class, IDi
                 linked.Token.ThrowIfCancellationRequested();
                 invoked = true;
                 var result = await operation(instance, linked.Token).ConfigureAwait(false);
-                if (linked.IsCancellationRequested) completion.TrySetCanceled(linked.Token);
-                else completion.TrySetResult(result);
+                if (linked.IsCancellationRequested)
+                {
+                    completion.TrySetCanceled(linked.Token);
+                }
+                else
+                {
+                    completion.TrySetResult(result);
+                }
+
                 return true;
             }
             catch (OperationCanceledException) when (linked.IsCancellationRequested)
@@ -309,8 +404,13 @@ internal sealed class VmWorkQueue<TVm> : IAsyncDisposable where TVm : class, IDi
             if (Interlocked.CompareExchange(ref state, 2, 0) == 0)
             {
                 if (error is OperationCanceledException cancelled)
+                {
                     completion.TrySetCanceled(cancelled.CancellationToken);
-                else completion.TrySetException(error);
+                }
+                else
+                {
+                    completion.TrySetException(error);
+                }
             }
             registration.Dispose();
         }

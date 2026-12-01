@@ -47,7 +47,10 @@ public sealed class GgufStateFileTests
         var restored = GgufStateFile.Read(stream);
         Assert.Equal(Sample.SchemaName, restored.SchemaName);
         for (var i = 0; i < Sample.Tensors.Count; i++)
+        {
             Assert.Equal(Sample.Tensors[i].Data.ToArray(), restored.Tensors[i].Data.ToArray());
+        }
+
         Assert.Equal(stream.Length, stream.Position);
         Assert.True(stream.CanRead);
     }
@@ -217,7 +220,12 @@ public sealed class GgufStateFileTests
         using var stream = new MemoryStream(bytes, writable: false);
         using var reader = new BinaryReader(stream);
         stream.Position = 24;
-        for (var i = 0; i < 2; i++) { ReadString(reader); reader.ReadUInt32(); ReadString(reader); }
+        for (var i = 0; i < 2; i++)
+        {
+            ReadString(reader);
+            reader.ReadUInt32();
+            ReadString(reader);
+        }
         ReadString(reader);
         reader.ReadUInt32();
         reader.ReadUInt64();
@@ -309,7 +317,11 @@ public sealed class GgufStateFileTests
         public override void Write(byte[] buffer, int offset, int count) => inner.Write(buffer, offset, count);
         protected override void Dispose(bool disposing)
         {
-            if (disposing) inner.Dispose();
+            if (disposing)
+            {
+                inner.Dispose();
+            }
+
             base.Dispose(disposing);
         }
     }

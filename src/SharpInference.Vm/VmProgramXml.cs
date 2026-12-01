@@ -1,3 +1,4 @@
+using SharpInference.Graphs.Execution;
 using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
@@ -6,16 +7,22 @@ using SharpInference.Graphs;
 
 namespace SharpInference.Vm;
 
+/// <summary>Serializes and parses the versioned XML representation of a VM program.</summary>
 public static class VmProgramXml
 {
     private const int MaximumCharacters = 16 * 1024 * 1024;
 
+    /// <summary>Produces the versioned XML representation of the supplied VM program.</summary>
+    /// <param name="program">The VM artifact to serialize.</param>
     public static string Serialize(VmProgram program)
     {
         VmProgramValidator.Validate(program);
         if (program.Definitions.SelectMany(definition => definition.Nodes).Select(node => node.Instruction)
             .OfType<VmOperator>().Any(operation => operation.Version != 1))
+        {
             throw new NotSupportedException("Instruction versions cannot be serialized; use a distinct IC GUID.");
+        }
+
         var root = new XElement("VmProgram",
             new XAttribute("name", program.Name),
             new XAttribute("abi", program.Abi), new XAttribute("target", program.Target),
@@ -41,6 +48,8 @@ public static class VmProgramXml
         return root.ToString();
     }
 
+    /// <summary>Parses versioned VM XML and constructs a structurally validated program.</summary>
+    /// <param name="xml">The versioned XML representation of a VM program.</param>
     public static VmProgram Deserialize(string xml)
     {
         ArgumentNullException.ThrowIfNull(xml);
@@ -58,8 +67,12 @@ public static class VmProgramXml
             {
                 var elements = 0;
                 while (probe.Read())
+                {
                     if (probe.NodeType == XmlNodeType.Element && (++elements > 100_000 || probe.Depth > 64))
+                    {
                         throw new InvalidDataException("VM XML exceeds element or nesting limits.");
+                    }
+                }
             }
             using var reader = XmlReader.Create(new StringReader(xml), settings);
             var root = XDocument.Load(reader).Root ?? throw new InvalidDataException("Missing VM program.");
@@ -100,7 +113,7 @@ public static class VmProgramXml
                 return new VmEntry(Required(entry, "name"), Required(entry, "definition"), ReadArguments(entry));
             }).ToArray();
             return new VmProgram(Required(root, "name"), Required(root, "abi"),
-                EnumValue<VmTarget>(root, "target"), slots, definitions, entries,
+                new VmTarget(Required(root, "target")), slots, definitions, entries,
                 new VmState(Required(state, "schema"), Int(state, "version"), stateEntries));
         }
         catch (Exception error) when (error is XmlException or ArgumentException or OverflowException or FormatException)
@@ -165,7 +178,8 @@ public static class VmProgramXml
                         new XAttribute("name", pair.Key), new XAttribute("value", pair.Value)))),
                 new XElement("IndexBounds", operation.IndexBounds.Select(bound => new XElement("Bound",
                     new XAttribute("index", bound.IndexPort), new XAttribute("tensor", bound.TensorPort),
-                    new XAttribute("axis", bound.Axis)))),
+                    new XAttribute("axis", bound.Axis),
+                    bound.MinimumIndex == 0 ? null : new XAttribute("minimumIndex", bound.MinimumIndex)))),
                 new XElement("ParameterAccesses", operation.ParameterAccesses.OrderBy(pair => pair.Key, StringComparer.Ordinal)
                     .Select(pair => new XElement("Port", new XAttribute("name", pair.Key), new XAttribute("access", pair.Value))))),
             VmCall call => new XElement("Call", new XAttribute("definition", call.Definition),
@@ -191,7 +205,10 @@ public static class VmProgramXml
         }).ToArray();
         var instructions = node.Elements().Where(element => element.Name != "Dependencies").ToArray();
         if (instructions.Length != 1)
+        {
             throw new InvalidDataException("A node must contain exactly one instruction.");
+        }
+
         var instruction = instructions[0];
         VmInstruction result;
         switch (instruction.Name.LocalName)
@@ -200,15 +217,15 @@ public static class VmProgramXml
                 Check(instruction, "Operator", ["name", "collection"], ["Arguments", "Precision", "ResolvedPrecision", "ExecutionConfiguration", "Attributes", "IndexBounds", "ParameterAccesses"]);
                 var precision = One(instruction, "Precision");
                 Check(precision, "Precision", ["minimumArithmeticType", "minimumAccumulatorType"], []);
-                var requirement = new PrecisionRequirement(EnumValue<GraphElementType>(precision, "minimumArithmeticType"),
-                    EnumValue<GraphElementType>(precision, "minimumAccumulatorType"));
+                var requirement = new PrecisionRequirement(EnumValue<ElementType>(precision, "minimumArithmeticType"),
+                    EnumValue<ElementType>(precision, "minimumAccumulatorType"));
                 var resolved = OptionalOne(instruction, "ResolvedPrecision");
-                KernelPrecisionProfile? capability = null;
+                ExecutionPrecision? capability = null;
                 if (resolved is not null)
                 {
                     Check(resolved, "ResolvedPrecision", ["arithmeticType", "accumulatorType"], []);
-                    capability = new(EnumValue<GraphElementType>(resolved, "arithmeticType"),
-                        EnumValue<GraphElementType>(resolved, "accumulatorType"));
+                    capability = new(EnumValue<ElementType>(resolved, "arithmeticType"),
+                        EnumValue<ElementType>(resolved, "accumulatorType"));
                 }
                 var configuration = OptionalOne(instruction, "ExecutionConfiguration");
                 InstructionExecutionConfiguration? executionConfiguration = null;
@@ -216,33 +233,34 @@ public static class VmProgramXml
                 {
                     Check(configuration, "ExecutionConfiguration", ["target", "implementation"], []);
                     var implementation = new InstructionImplementationId(Required(configuration, "implementation"));
-                    executionConfiguration = Required(configuration, "target") switch
-                    {
-                        "cpu.managed" => new CpuInstructionExecutionConfiguration(implementation),
-                        "direct3d12" => new D3D12InstructionExecutionConfiguration(implementation),
-                        _ => throw new InvalidDataException("Unknown execution configuration target."),
-                    };
+                    executionConfiguration = new(new ExecutionTarget(Required(configuration, "target")), implementation);
                 }
                 var attributes = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (var attribute in Container(instruction, "Attributes", "Attribute"))
                 {
                     Check(attribute, "Attribute", ["name", "value"], []);
                     if (!attributes.TryAdd(Required(attribute, "name"), Required(attribute, "value")))
+                    {
                         throw new InvalidDataException("Duplicate operator attribute.");
+                    }
                 }
                 if (!Guid.TryParseExact(Required(instruction, "collection"), "D", out var collection))
+                {
                     throw new InvalidDataException("Instruction collection must be a canonical GUID.");
+                }
+
                 result = new VmOperator(requirement, collection, Required(instruction, "name"),
                     ReadArguments(instruction), attributes,
                     OptionalOne(instruction, "IndexBounds")?.Elements().Select(bound =>
                     {
-                        Check(bound, "Bound", ["index", "tensor", "axis"], []);
-                        return new InstructionIndexBound(Required(bound, "index"), Required(bound, "tensor"), Int(bound, "axis"));
+                        Check(bound, "Bound", ["index", "tensor", "axis", "minimumIndex"], []);
+                        return new InstructionIndexBound(Required(bound, "index"), Required(bound, "tensor"), Int(bound, "axis"),
+                            bound.Attribute("minimumIndex") is null ? 0 : Int(bound, "minimumIndex"));
                     }), OptionalOne(instruction, "ParameterAccesses")?.Elements().ToDictionary(port =>
                     {
                         Check(port, "Port", ["name", "access"], []);
                         return Required(port, "name");
-                    }, port => EnumValue<GraphResourceAccess>(port, "access"), StringComparer.Ordinal), capability,
+                    }, port => EnumValue<ResourceAccess>(port, "access"), StringComparer.Ordinal), capability,
                     executionConfiguration);
                 break;
             case "Call":
@@ -276,7 +294,9 @@ public static class VmProgramXml
             element.Elements().Any(child => child.Name.Namespace != XNamespace.None ||
                 !children.Contains(child.Name.LocalName, StringComparer.Ordinal)) ||
             element.Nodes().OfType<XText>().Any(text => !string.IsNullOrWhiteSpace(text.Value)))
+        {
             throw new InvalidDataException($"Unexpected XML content in '{name}'.");
+        }
     }
 
     private static IEnumerable<XElement> Container(XElement parent, string name, string child)
@@ -293,7 +313,10 @@ public static class VmProgramXml
     {
         var elements = parent.Elements(name).ToArray();
         if (elements.Length > 1)
+        {
             throw new InvalidDataException($"Duplicate '{name}'.");
+        }
+
         return elements.SingleOrDefault();
     }
 
@@ -310,7 +333,10 @@ public static class VmProgramXml
     {
         var text = Required(element, attribute);
         if (!Enum.GetNames<T>().Contains(text, StringComparer.Ordinal))
+        {
             throw new InvalidDataException($"Invalid '{attribute}' value '{text}'.");
+        }
+
         return Enum.Parse<T>(text);
     }
 }

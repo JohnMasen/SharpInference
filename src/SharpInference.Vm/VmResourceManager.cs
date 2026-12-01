@@ -1,5 +1,7 @@
+using SharpInference.Graphs;
 namespace SharpInference.Vm;
 
+/// <summary>Allocates program resources and manages shared global storage and session bindings.</summary>
 public sealed class VmResourceManager : IDisposable
 {
     private readonly object gate = new();
@@ -8,6 +10,9 @@ public sealed class VmResourceManager : IDisposable
     private readonly Func<VmSlot, IVmStorage> allocate;
     private bool disposed;
 
+    /// <summary>Creates a resource manager with a global initializer and an optional storage allocator.</summary>
+    /// <param name="initializeGlobal">The callback initializing newly allocated global slot storage.</param>
+    /// <param name="allocate">The optional slot storage allocator; null uses managed byte arrays.</param>
     public VmResourceManager(Action<VmSlot, IVmStorage> initializeGlobal,
         Func<VmSlot, IVmStorage>? allocate = null)
     {
@@ -15,6 +20,27 @@ public sealed class VmResourceManager : IDisposable
         this.allocate = allocate ?? (slot => new VmMemoryStorage(checked((int)slot.Tensor.ByteLength)));
     }
 
+    /// <summary>Allocates and initializes global resources not already cached by binding key.</summary>
+    /// <param name="program">The program declaring the global, local, and session resource contracts.</param>
+    public void PrepareGlobals(VmProgram program)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            foreach (var slot in program.Slots.Where(slot => slot.Scope == VmSlotScope.Global))
+            {
+                var key = slot.BindingKey ?? slot.Id;
+                if (!globals.ContainsKey(key))
+                {
+                    globals.Add(key, CreateResource(slot, slot.Access, initialize: true));
+                }
+            }
+        }
+    }
+
+    /// <summary>Creates owned bindings for global and local slots, leaving session slots unbound.</summary>
+    /// <param name="program">The program declaring the global, local, and session resource contracts.</param>
     public VmBindings CreateBindings(VmProgram program)
     {
         lock (gate)
@@ -47,13 +73,21 @@ public sealed class VmResourceManager : IDisposable
             }
             catch (Exception error)
             {
-                try { bindings.Dispose(); }
-                catch (Exception cleanup) { throw new AggregateException("Binding construction and cleanup failed.", error, cleanup); }
+                try
+                {
+                    bindings.Dispose();
+                }
+                catch (Exception cleanup)
+                {
+                    throw new AggregateException("Binding construction and cleanup failed.", error, cleanup);
+                }
                 throw;
             }
         }
     }
 
+    /// <summary>Allocates compatible session-scoped resources for the supplied programs.</summary>
+    /// <param name="programs">The programs whose session storage and state schemas must be compatible.</param>
     public VmSessionResources CreateSession(params VmProgram[] programs)
     {
         lock (gate)
@@ -63,6 +97,9 @@ public sealed class VmResourceManager : IDisposable
         }
     }
 
+    /// <summary>Binds a session's shared storage to the program's session-scoped slots.</summary>
+    /// <param name="bindings">The idle program bindings receiving the session resources.</param>
+    /// <param name="session">The session resources to bind.</param>
     public void BindSession(VmBindings bindings, VmSessionResources session)
     {
         ArgumentNullException.ThrowIfNull(bindings);
@@ -83,35 +120,60 @@ public sealed class VmResourceManager : IDisposable
         var storage = allocate(slot);
         try
         {
-            if (initialize) initializeGlobal(slot, storage);
+            if (initialize)
+            {
+                initializeGlobal(slot, storage);
+            }
+
             return new VmResource(slot.Tensor, slot.Scope, access, storage);
         }
         catch (Exception error)
         {
-            try { storage.Dispose(); }
-            catch (Exception cleanup) { throw new AggregateException("Resource construction and cleanup failed.", error, cleanup); }
+            try
+            {
+                storage.Dispose();
+            }
+            catch (Exception cleanup)
+            {
+                throw new AggregateException("Resource construction and cleanup failed.", error, cleanup);
+            }
             throw;
         }
     }
 
+    /// <summary>Releases the resources owned by this object.</summary>
     public void Dispose()
     {
         List<Exception>? errors = null;
         lock (gate)
         {
-            if (disposed) return;
+            if (disposed)
+            {
+                return;
+            }
+
             disposed = true;
             foreach (var resource in globals.Values)
             {
-                try { resource.Dispose(); }
-                catch (Exception error) { (errors ??= []).Add(error); }
+                try
+                {
+                    resource.Dispose();
+                }
+                catch (Exception error)
+                {
+                    (errors ??= []).Add(error);
+                }
             }
             globals.Clear();
         }
-        if (errors is not null) throw new AggregateException("Global resource cleanup failed.", errors);
+        if (errors is not null)
+        {
+            throw new AggregateException("Global resource cleanup failed.", errors);
+        }
     }
 }
 
+/// <summary>Owns session-scoped storage shared by programs with compatible state contracts.</summary>
 public sealed class VmSessionResources : IDisposable
 {
     private readonly object gate = new();
@@ -123,11 +185,12 @@ public sealed class VmSessionResources : IDisposable
         ValidateContracts(programs);
         var first = programs[0];
         var stateSlots = first.Slots.ToDictionary(slot => slot.Id, StringComparer.Ordinal);
+        var sessionState = SessionStateEntries(first).ToArray();
         StateProgram = new VmProgram("session-state", first.Abi, VmTarget.Cpu,
-            first.State.Entries.Select(entry => stateSlots[entry.Slot] with { Id = entry.Name, Access = VmAccess.ReadWrite }),
+            sessionState.Select(entry => stateSlots[entry.Slot] with { Id = entry.Name }),
             [new VmDefinition("state", VmDefinitionKind.Function, [], [])], [new VmEntry("state", "state", [])],
             new VmState(first.State.Schema, first.State.Version,
-                first.State.Entries.Select(entry => new VmStateEntry(entry.Name, entry.Name))));
+                sessionState.Select(entry => new VmStateEntry(entry.Name, entry.Name))));
         try
         {
             foreach (var program in programs)
@@ -139,16 +202,28 @@ public sealed class VmSessionResources : IDisposable
                     {
                         if (existing.Tensor.ElementType != slot.Tensor.ElementType ||
                             !existing.Tensor.Dimensions.SequenceEqual(slot.Tensor.Dimensions))
+                        {
                             throw new InvalidDataException($"Session slot '{slot.Id}' has incompatible descriptors.");
+                        }
+
                         continue;
                     }
                     var storage = allocate(slot);
                     VmResource resource;
-                    try { resource = new VmResource(slot.Tensor, VmSlotScope.Session, VmAccess.ReadWrite, storage); }
+                    try
+                    {
+                        resource = new VmResource(slot.Tensor, VmSlotScope.Session, VmAccess.ReadWrite, storage);
+                    }
                     catch (Exception error)
                     {
-                        try { storage.Dispose(); }
-                        catch (Exception cleanup) { throw new AggregateException("Session storage construction and cleanup failed.", error, cleanup); }
+                        try
+                        {
+                            storage.Dispose();
+                        }
+                        catch (Exception cleanup)
+                        {
+                            throw new AggregateException("Session storage construction and cleanup failed.", error, cleanup);
+                        }
                         throw;
                     }
                     resources.Add(key, resource);
@@ -157,25 +232,56 @@ public sealed class VmSessionResources : IDisposable
         }
         catch (Exception error)
         {
-            try { Dispose(); }
-            catch (Exception cleanup) { throw new AggregateException("Session construction and cleanup failed.", error, cleanup); }
+            try
+            {
+                Dispose();
+            }
+            catch (Exception cleanup)
+            {
+                throw new AggregateException("Session construction and cleanup failed.", error, cleanup);
+            }
             throw;
         }
     }
 
-    public VmProgram StateProgram { get; }
+    /// <summary>Gets only explicitly registered session state, retaining its declared access permissions.</summary>
+    public VmProgram StateProgram
+    {
+        get;
+    }
 
     internal static void ValidateContracts(IReadOnlyList<VmProgram> programs)
     {
         ArgumentNullException.ThrowIfNull(programs);
-        if (programs.Count == 0) throw new ArgumentException("At least one program is required.", nameof(programs));
+        if (programs.Count == 0)
+        {
+            throw new ArgumentException("At least one program is required.", nameof(programs));
+        }
+
         var first = programs[0];
+        var firstState = SessionStateEntries(first).ToArray();
         var descriptors = new Dictionary<string, VmTensor>(StringComparer.Ordinal);
+        var stateAccesses = new Dictionary<string, VmAccess>(StringComparer.Ordinal);
         foreach (var program in programs)
         {
-            if (program.State.Schema != first.State.Schema || program.State.Version != first.State.Version ||
-                !program.State.Entries.Select(entry => entry.Name).SequenceEqual(first.State.Entries.Select(entry => entry.Name)))
+            var sessionState = SessionStateEntries(program).ToArray();
+            if (!sessionState.Select(entry => entry.Name).SequenceEqual(firstState.Select(entry => entry.Name)) ||
+                firstState.Length != 0 &&
+                (program.State.Schema != first.State.Schema || program.State.Version != first.State.Version))
+            {
                 throw new InvalidDataException("Session programs require compatible State contracts.");
+            }
+
+            foreach (var entry in sessionState)
+            {
+                var access = program.Slots.Single(slot => slot.Id == entry.Slot).Access;
+                if (stateAccesses.TryGetValue(entry.Name, out var existing) && existing != access)
+                {
+                    throw new InvalidDataException($"Session state '{entry.Name}' has incompatible access permissions.");
+                }
+                stateAccesses[entry.Name] = access;
+            }
+
             foreach (var slot in program.Slots.Where(slot => slot.Scope == VmSlotScope.Session))
             {
                 var key = Key(program, slot);
@@ -183,11 +289,23 @@ public sealed class VmSessionResources : IDisposable
                 {
                     if (descriptor.ElementType != slot.Tensor.ElementType ||
                         !descriptor.Dimensions.SequenceEqual(slot.Tensor.Dimensions))
+                    {
                         throw new InvalidDataException($"Session slot '{slot.Id}' has incompatible descriptors.");
+                    }
                 }
-                else descriptors.Add(key, slot.Tensor);
+                else
+                {
+                    descriptors.Add(key, slot.Tensor);
+                }
             }
         }
+    }
+
+    private static IEnumerable<VmStateEntry> SessionStateEntries(VmProgram program)
+    {
+        var sessionSlots = program.Slots.Where(slot => slot.Scope == VmSlotScope.Session)
+            .Select(slot => slot.Id).ToHashSet(StringComparer.Ordinal);
+        return program.State.Entries.Where(entry => sessionSlots.Contains(entry.Slot));
     }
 
     internal VmResourceLease Acquire(VmProgram program, VmSlot slot)
@@ -199,6 +317,7 @@ public sealed class VmSessionResources : IDisposable
         }
     }
 
+    /// <summary>Creates bindings exposing the session's canonical named state resources.</summary>
     public VmBindings CreateStateBindings()
     {
         lock (gate)
@@ -216,8 +335,14 @@ public sealed class VmSessionResources : IDisposable
             }
             catch (Exception error)
             {
-                try { bindings.Dispose(); }
-                catch (Exception cleanup) { throw new AggregateException("State binding construction and cleanup failed.", error, cleanup); }
+                try
+                {
+                    bindings.Dispose();
+                }
+                catch (Exception cleanup)
+                {
+                    throw new AggregateException("State binding construction and cleanup failed.", error, cleanup);
+                }
                 throw;
             }
         }
@@ -229,20 +354,34 @@ public sealed class VmSessionResources : IDisposable
         return entry is not null ? $"state:{entry.Name}" : $"private:{program.Name}:{slot.Id}";
     }
 
+    /// <summary>Releases the resources owned by this object.</summary>
     public void Dispose()
     {
         List<Exception>? errors = null;
         lock (gate)
         {
-            if (disposed) return;
+            if (disposed)
+            {
+                return;
+            }
+
             disposed = true;
             foreach (var resource in resources.Values)
             {
-                try { resource.Dispose(); }
-                catch (Exception error) { (errors ??= []).Add(error); }
+                try
+                {
+                    resource.Dispose();
+                }
+                catch (Exception error)
+                {
+                    (errors ??= []).Add(error);
+                }
             }
             resources.Clear();
         }
-        if (errors is not null) throw new AggregateException("Session resource cleanup failed.", errors);
+        if (errors is not null)
+        {
+            throw new AggregateException("Session resource cleanup failed.", errors);
+        }
     }
 }

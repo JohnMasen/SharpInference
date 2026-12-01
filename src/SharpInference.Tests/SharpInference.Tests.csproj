@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
@@ -15,57 +15,39 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\tools\Instructions.DiscoveryProbe\Instructions.DiscoveryProbe.csproj" ReferenceOutputAssembly="false" />
     <Using Include="Xunit" />
   </ItemGroup>
 
   <ItemGroup>
-    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute" Condition="'$(RwkvTestModelDirectory)' != ''">
-      <_Parameter1>RwkvTestModelDirectory</_Parameter1>
-      <_Parameter2>$(RwkvTestModelDirectory)</_Parameter2>
-    </AssemblyAttribute>
-    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute" Condition="'$(RwkvTestRwkv6Model)' != ''">
-      <_Parameter1>RwkvTestRwkv6Model</_Parameter1>
-      <_Parameter2>$(RwkvTestRwkv6Model)</_Parameter2>
-    </AssemblyAttribute>
-    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute" Condition="'$(RwkvTestRwkv7Fp32Model)' != ''">
-      <_Parameter1>RwkvTestRwkv7Fp32Model</_Parameter1>
-      <_Parameter2>$(RwkvTestRwkv7Fp32Model)</_Parameter2>
-    </AssemblyAttribute>
-    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute" Condition="'$(RwkvTestRwkv7Fp16Model)' != ''">
-      <_Parameter1>RwkvTestRwkv7Fp16Model</_Parameter1>
-      <_Parameter2>$(RwkvTestRwkv7Fp16Model)</_Parameter2>
-    </AssemblyAttribute>
-    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute" Condition="'$(RwkvTestRwkv7ExpectedLogits)' != ''">
-      <_Parameter1>RwkvTestRwkv7ExpectedLogits</_Parameter1>
-      <_Parameter2>$(RwkvTestRwkv7ExpectedLogits)</_Parameter2>
-    </AssemblyAttribute>
-    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute" Condition="'$(RwkvTestRwkv7LargeModel)' != ''">
-      <_Parameter1>RwkvTestRwkv7LargeModel</_Parameter1>
-      <_Parameter2>$(RwkvTestRwkv7LargeModel)</_Parameter2>
-    </AssemblyAttribute>
-  </ItemGroup>
-
-  <ItemGroup>
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <ProjectReference Include="..\SharpInference.Abstractions\SharpInference.Abstractions.csproj" />
-    <ProjectReference Include="..\SharpInference.Core\SharpInference.Core.csproj" />
-    <ProjectReference Include="..\SharpInference.Architectures.Rwkv6\SharpInference.Architectures.Rwkv6.csproj" />
-    <ProjectReference Include="..\SharpInference.Architectures.Rwkv7\SharpInference.Architectures.Rwkv7.csproj" />
-    <ProjectReference Include="..\SharpInference.Architectures.Phi4\SharpInference.Architectures.Phi4.csproj" />
-    <ProjectReference Include="..\SharpInference.Architectures.Phi4.D3D12\SharpInference.Architectures.Phi4.D3D12.csproj" />
-    <ProjectReference Include="..\SharpInference.Backends.Cpu\SharpInference.Backends.Cpu.csproj" />
-    <ProjectReference Include="..\SharpInference.Runtime\SharpInference.Runtime.csproj" />
-    <ProjectReference Include="..\SharpInference.Backends.Vortice\SharpInference.Backends.Vortice.csproj" />
-    <ProjectReference Include="..\SharpInference.WebApi\SharpInference.WebApi.csproj" />
+    <ProjectReference Include="..\SharpInference.Graphs.Core\SharpInference.Graphs.Core.csproj" />
+    <ProjectReference Include="..\SharpInference.ModelLoading\SharpInference.ModelLoading.csproj" />
     <ProjectReference Include="..\SharpInference.Graphs\SharpInference.Graphs.csproj" />
+    <ProjectReference Include="..\SharpInference.Instructions\SharpInference.Instructions.csproj" />
     <ProjectReference Include="..\SharpInference.Vm\SharpInference.Vm.csproj" />
     <ProjectReference Include="..\SharpInference.Vm.Optimization\SharpInference.Vm.Optimization.csproj" />
     <ProjectReference Include="..\SharpInference.Backends.CpuVm\SharpInference.Backends.CpuVm.csproj" />
     <ProjectReference Include="..\SharpInference.Backends.D3D12Vm\SharpInference.Backends.D3D12Vm.csproj" />
+    <ProjectReference Include="..\SharpInference.Instructions.Tier0.CPU\SharpInference.Instructions.Tier0.CPU.csproj" />
+    <ProjectReference Include="..\SharpInference.Instructions.Tier0.DirectX\SharpInference.Instructions.Tier0.DirectX.csproj" />
+    <ProjectReference Include="..\SharpInference.Instructions.Tier1.CPU\SharpInference.Instructions.Tier1.CPU.csproj" />
+    <ProjectReference Include="..\SharpInference.Instructions.Tier1.DirectX\SharpInference.Instructions.Tier1.DirectX.csproj" />
+    <ProjectReference Include="..\SharpInference.Models.Rwkv\SharpInference.Models.Rwkv.csproj" />
+    <ProjectReference Include="..\SharpInference.Models.Phi4\SharpInference.Models.Phi4.csproj" />
+    <ProjectReference Include="..\SharpInference.Models.Phi4.D3D12\SharpInference.Models.Phi4.D3D12.csproj" />
     <ProjectReference Include="..\SharpInference.Gguf\SharpInference.Gguf.csproj" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(RwkvTestModelDirectory)' != ''">
+    <AssemblyMetadata Include="RwkvTestModelDirectory" Value="$(RwkvTestModelDirectory)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Fixtures\Rwkv\expected-logits-*.bin" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SharpInference.Graphs.Execution\SharpInference.Graphs.Execution.csproj" />
+    <ProjectReference Include="..\SharpInference.Graphs.Logical\SharpInference.Graphs.Logical.csproj" />
+  </ItemGroup>
 </Project>

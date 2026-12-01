@@ -1,0 +1,2348 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SharpInference XML 图查看器</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,"Microsoft YaHei",sans-serif;background:#0d1421;color:#e5edf8}
+*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;flex-direction:column}
+header{padding:16px 20px;background:#151f30;border-bottom:1px solid #2b3b52}
+.heading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.languages{display:flex;gap:6px;flex-shrink:0}
+.languages button[aria-pressed=true]{background:#224f86;border-color:#7098e4}
+h1{font-size:18px;margin:0 0 12px;flex:1}h1 .offline{font-size:12px;font-weight:400;color:#a2b3ca;margin-left:12px}
+#graph-kind{font-size:12px;font-weight:400;margin-left:10px;background:#224f86}#graph-kind[hidden]{display:none}
+.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button,.file,select,input[type=search]{font:inherit;font-size:13px;border:1px solid #435571;border-radius:6px;background:#233149;color:#e5edf8;padding:7px 10px}
+button,.file{cursor:pointer}button:hover,.file:hover{background:#324868}button:disabled{opacity:.4;cursor:default}
+.file{background:#224f86}input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+select{max-width:320px}input[type=search]{width:190px}label{font-size:13px}
+#status{margin-top:10px;font-size:12px;color:#a2b3ca;overflow-wrap:anywhere}
+#status.error{color:#ffb4a9}
+main{display:flex;flex:1;min-height:0}
+#viewport{flex:1;position:relative;min-width:0;background:#0d1421;overflow:hidden}
+svg{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+svg.dragging{cursor:grabbing}
+aside{width:340px;flex-shrink:0;overflow:auto;background:#151f30;border-left:1px solid #2b3b52;padding:18px;font-size:13px;line-height:1.6}
+h2{font-size:15px;margin:0 0 12px}h3{font-size:13px;color:#a6c8fa;margin:18px 0 6px}
+p{margin:8px 0}code{overflow-wrap:anywhere;color:#b6d3ff}
+.hint{color:#9bacc4;font-size:12px}.badge{display:inline-block;padding:2px 8px;border-radius:4px;background:#293b56;margin:2px}
+table{width:100%;border-collapse:collapse;font-size:12px}td{border-bottom:1px solid #30415a;padding:6px 0;vertical-align:top;overflow-wrap:anywhere}td:first-child{width:38%;color:#9bacc4;padding-right:8px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;color:#bccce0}
+.formula{font-size:13px;line-height:1.7}
+#empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;pointer-events:none;padding:25px}
+#empty div{max-width:470px}#empty strong{font-size:22px}#empty p{color:#9bacc4;line-height:1.8}
+#legend{position:absolute;bottom:12px;left:14px;display:flex;gap:12px;font-size:11px;color:#a2b3ca;pointer-events:none}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+.edge{fill:none;stroke:#486384;stroke-width:1.2}
+.edge-link{cursor:pointer;outline:none}.edge-hit{fill:none;stroke:transparent;stroke-width:12;vector-effect:non-scaling-stroke;pointer-events:stroke}
+.edge-link:hover .edge:not(.active),.edge-link:focus .edge:not(.active){stroke:#bdd5f5;stroke-width:2}
+.edge.state{stroke:#bd93e0;stroke-dasharray:5 4}
+.edge.skip{stroke:#60c9ba}
+.edge.residual{stroke:#60c9ba}
+.edge.active{stroke:#ffcd70;stroke-width:2.4;vector-effect:non-scaling-stroke;marker-end:url(#arrow-active)}
+.node{cursor:grab;outline:none}.node.dragging{cursor:grabbing}.node rect{stroke:#56728e;stroke-width:1.2;fill:#22364f}
+.node.call rect,.node.region rect{fill:#23385d;stroke:#7098e4}.node.external rect{fill:#233e39;stroke:#62a48f}
+.node.kernel rect{fill:#40315b;stroke:#be91e5}.node.barrier rect{fill:#493b25;stroke:#d3b071}
+.node text{fill:#e5edf8;font-size:14px;pointer-events:none}.node .subtitle{fill:#abc0d9;font-size:12px}
+.node.match rect{stroke:#e0aaff;stroke-width:2.4}.node.selected rect{stroke:#ffcd70;stroke-width:3}
+.node:not(.selected):hover rect,.node:not(.selected):focus rect{stroke:#fff}
+.node .port rect{fill:#173d50;stroke:#78bfd6;stroke-width:1}
+.node .port.out rect{fill:#254536;stroke:#80c9a3}
+.node .port text{font-size:11px;fill:#e5edf8;text-anchor:middle}
+.node .port{cursor:help}.node .port.active rect{fill:#705526;stroke:#ffcd70;stroke-width:2}
+.node .port.hidden-source rect{stroke:#c6a572;stroke-dasharray:3 2;fill:#413629}
+.node .port .source-note{font-size:9px;fill:#d8bc90}
+@media(max-width:760px){aside{width:260px}header{padding:12px}h1 .offline{display:none}}
+@media(max-width:540px){main{flex-direction:column}aside{width:100%;height:180px;border-left:0;border-top:1px solid #2b3b52}#legend{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="heading">
+    <h1><span data-i18n="title">SharpInference XML 图查看器</span><span id="graph-kind" class="badge" hidden aria-live="polite"></span><span class="offline" data-i18n="offline">单文件 · 离线 · 无依赖</span></h1>
+    <nav class="languages" data-i18n-aria-label="languages" aria-label="界面语言">
+      <button type="button" data-language="zh" lang="zh-CN" aria-pressed="true">中文</button>
+      <button type="button" data-language="en" lang="en" aria-pressed="false">English</button>
+    </nav>
+  </div>
+  <div class="tools">
+    <label class="file" for="file" data-i18n="open">打开 XML 文件</label><input id="file" type="file" accept=".xml,text/xml,application/xml">
+    <button id="back" data-i18n="back" data-i18n-title="backTitle" title="后退（Alt + ←）" disabled>← 后退</button>
+    <button id="forward" data-i18n="forward" data-i18n-title="forwardTitle" title="前进（Alt + →）" disabled>前进 →</button>
+    <span id="history" class="hint" aria-live="polite">0 / 0</span>
+    <button id="home" data-i18n="home" disabled>主图</button>
+    <button id="architecture" data-i18n="architecture" disabled>架构视图</button>
+    <select id="scope" data-i18n-aria-label="scope" aria-label="图或层定义" disabled><option data-i18n="unopened">尚未打开文件</option></select>
+    <label><span data-i18n="layoutPriority">布局优先级</span>
+      <select id="layout-priority" data-i18n-aria-label="layoutPriority" aria-label="布局优先级" disabled>
+        <option value="execution" data-i18n="executionPriority">执行顺序优先</option>
+        <option value="logical" data-i18n="logicalPriority">逻辑优先</option>
+      </select>
+    </label>
+    <label><input id="weights" type="checkbox"> <span data-i18n="weights">显示权重 / 常量</span></label>
+    <label><input id="collapse" type="checkbox" disabled> <span data-i18n="collapse">折叠重复组</span></label>
+    <label><input id="states" type="checkbox" disabled> <span data-i18n="states">跨步状态</span></label>
+    <input id="search" type="search" data-i18n-placeholder="search" data-i18n-aria-label="searchLabel" placeholder="搜索节点 / 算子 / 资源" aria-label="搜索节点">
+    <button id="next" data-i18n="next" disabled>下一个</button>
+    <button id="fit" data-i18n="fit" disabled>适应画布</button>
+    <button id="layout" data-i18n="layout" disabled>重置布局</button>
+    <button id="readable" data-i18n="readable" data-i18n-title="readableTitle" title="可读视图（F）：恢复 100% 比例；选中节点时以它为中心" aria-keyshortcuts="F" disabled>可读视图 (F)</button>
+    <button id="minus" data-i18n-aria-label="zoomOut" aria-label="缩小" disabled>−</button>
+    <button id="plus" data-i18n-aria-label="zoomIn" aria-label="放大" disabled>+</button>
+    <span id="zoom" class="hint">100%</span>
+    <span id="readability" class="hint"></span>
+  </div>
+  <div id="status" role="status" aria-live="polite">请选择 SharpInference Graph XML。</div>
+  <progress id="load-progress" data-i18n-aria-label="loadProgress" aria-label="加载进度" hidden></progress>
+</header>
+<main>
+  <div id="viewport">
+    <svg id="canvas" xmlns="http://www.w3.org/2000/svg" data-i18n-aria-label="canvas" aria-label="节点关系图">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#7896bc"/></marker>
+        <marker id="arrow-active" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#ffcd70"/></marker>
+      </defs>
+      <g id="world"><g id="edges"></g><g id="nodes"></g></g>
+    </svg>
+    <div id="empty"><div><strong data-i18n="emptyTitle">把模型结构变成可探索的节点图</strong><p data-i18n="emptyHelp">点击“打开 XML 文件”，也可将文件拖放到这里。</p><p data-i18n="privacy">文件仅在浏览器内读取，不会上传到任何服务器。</p></div></div>
+    <div id="legend"><span><i class="dot" style="background:#7098e4"></i><span data-i18n="legendRegions">Definition / 图调用</span></span><span><i class="dot" style="background:#56728e"></i><span data-i18n="legendOperators">算子</span></span><span><i class="dot" style="background:#62a48f"></i><span data-i18n="legendResources">输入 / 状态 / 资源</span></span></div>
+  </div>
+  <aside id="details">
+    <h2 data-i18n="helpTitle">使用说明</h2>
+    <p data-i18n="helpNodes"></p>
+    <p data-i18n="helpEdges"></p>
+    <p data-i18n="helpRegions"></p>
+    <p data-i18n="helpMetadata"></p>
+    <p data-i18n="helpLayout"></p>
+    <p data-i18n="helpReadable"></p>
+    <p data-i18n="helpHistory"></p>
+    <p data-i18n="helpWeights"></p>
+    <p class="hint" data-i18n="helpOrder"></p>
+  </aside>
+</main>
+<script>
+"use strict";
+(() => {
+  const $ = id => document.getElementById(id);
+  const NS = "http://www.w3.org/2000/svg";
+  const messages = {
+    "title": ["SharpInference XML 图查看器", "SharpInference XML Graph Viewer"],
+    "offline": ["单文件 · 离线 · 无依赖", "Single file · Offline · No dependencies"],
+    "languages": ["界面语言", "Interface language"],
+    "open": ["打开 XML 文件", "Open XML file"],
+    "back": ["← 后退", "← Back"],
+    "backTitle": ["后退（Alt + ←）", "Back (Alt + ←)"],
+    "forward": ["前进 →", "Forward →"],
+    "forwardTitle": ["前进（Alt + →）", "Forward (Alt + →)"],
+    "home": ["主图", "Main graph"],
+    "architecture": ["架构视图", "Architecture view"],
+    "scope": ["图或层定义", "Graph or layer definition"],
+    "layoutPriority": ["布局优先级", "Layout priority"],
+    "executionPriority": ["执行顺序优先", "Execution-order first"],
+    "logicalPriority": ["逻辑优先", "Logic first"],
+    "helpLayout": ["执行顺序优先按数据和执行依赖从上到下排列。逻辑优先仅按输入输出关系分层，隐藏纯执行依赖连线，并调整同层顺序以减少数据连线交叉；不会改变执行顺序或资源绑定。", "Execution-order first ranks nodes by data and execution dependencies. Logic first ranks only input/output relationships, hides pure execution-order edges, and rearranges rows to reduce data-edge crossings; execution order and resource bindings remain unchanged."],
+    "unopened": ["尚未打开文件", "No file opened"],
+    "weights": ["显示权重 / 常量", "Show weights / constants"],
+    "collapse": ["折叠重复组", "Collapse repeated groups"],
+    "states": ["跨步状态", "Cross-token state"],
+    "search": ["搜索节点 / 算子 / 资源", "Search nodes / operations / resources"],
+    "searchLabel": ["搜索节点", "Search nodes"],
+    "next": ["下一个", "Next"],
+    "nextCount": ["下一个 ({0})", "Next ({0})"],
+    "fit": ["适应画布", "Fit to canvas"],
+    "readable": ["可读视图 (F)", "Readable view (F)"],
+    "readableTitle": ["可读视图（F）：恢复 100% 比例；选中节点时以它为中心", "Readable view (F): restore 100% zoom and center the selection"],
+    "zoomOut": ["缩小", "Zoom out"],
+    "zoomIn": ["放大", "Zoom in"],
+    "chooseFile": ["请选择 SharpInference GraphPackage 或 ExecutionPlan XML。", "Choose a SharpInference GraphPackage or ExecutionPlan XML file."],
+    "canvas": ["节点关系图", "Node graph"],
+    "emptyTitle": ["把模型结构变成可探索的节点图", "Explore your model as a node graph"],
+    "emptyHelp": ["点击“打开 XML 文件”，也可将文件拖放到这里。", "Click “Open XML file” or drop a file here."],
+    "privacy": ["文件仅在浏览器内读取，不会上传到任何服务器。", "Files are read locally in your browser and never uploaded."],
+    "legendRegions": ["Definition / 图调用", "Definitions / graph calls"],
+    "legendOperators": ["算子", "Operations"],
+    "legendResources": ["输入 / 状态 / 资源", "Inputs / state / resources"],
+    "helpTitle": ["使用说明", "How to use"],
+    "helpNodes": ["节点上边缘方块代表输入，下边缘方块代表输出；连线连接对应端口，悬停查看完整名称与资源。单击节点查看详情，拖动调整位置；双击层调用进入对应定义。", "Blocks on the top edge are inputs; blocks on the bottom edge are outputs. Edges attach to their ports; hover for full names and resources. Click a node for details, drag to reposition it, or double-click a layer call to enter its definition."],
+    "helpEdges": ["单击连线以金黄色高亮线条、箭头及两端节点，并查看连接资源；再次单击节点恢复节点选择。", "Click an edge to highlight its line, arrow and endpoints in gold and inspect its resources. Click a node to return to node selection."],
+    "helpRegions": ["GraphPackage 包含平铺的 Graph，Call 通过 target 引用辅助图。Metadata/Entry 的 architecture.path 生成可展开的展示模块；双击模块展开，双击调用进入目标图。", "GraphPackage contains flat Graph definitions; Call targets an auxiliary graph. Metadata/Entry architecture.path creates expandable display modules; double-click a module to expand it or a call to enter its target graph."],
+    "helpMetadata": ["架构连线由真实 Binding 聚合生成。Metadata/Entry 的 architecture.description、architecture.formula 提供说明。defaultCollapsed=false 透明展开，repeatGroup=true 标记重复组。step=token 时，紫色虚线连接 isState 资源末次写入与下一 token 首次读取，不参与本步排序。", "Architecture edges aggregate real Bindings. Metadata/Entry architecture.description and architecture.formula provide documentation. defaultCollapsed=false expands transparently; repeatGroup=true marks repeated groups. With step=token, purple dashed edges connect an isState resource's last write to its first read in the next token, without ranking the current step."],
+    "helpReadable": ["默认以 100% 可读比例显示节点，拖动画布探索大图。“适应画布”显示全貌，但大图文字会缩小；“可读视图”（F）恢复 100%，有选中节点时以它为中心。输入框内不触发 F 快捷键。搜索后点击“下一个”定位匹配节点。", "Nodes start at readable 100% zoom. Pan to explore large graphs. “Fit to canvas” shows the whole graph but may shrink text; “Readable view” (F) restores 100% and centers the selection. F is ignored in text fields. Search and use “Next” to locate matches."],
+    "helpHistory": ["“后退 / 前进”或 Alt + ← / → 导航本文件内的视图历史，恢复画布位置、显示选项和选中内容。打开新文件会重置历史。", "Use Back / Forward or Alt + ← / → to navigate this file’s view history, restoring canvas position, display options and selection. Opening another file resets history."],
+    "helpWeights": ["默认隐藏权重和常量节点，减少连线噪声；它们的绑定仍可在节点详情中查看。", "Weights and constants are hidden by default to reduce clutter; their bindings remain available in node details."],
+    "helpOrder": ["Then 是偏序约束，不是文档顺序执行表。资源边按 Then 拓扑序投影读写，未约束的动作保持声明顺序用于展示，不推断编译调度。ReadWrite 保留一条 Binding，投影输入输出端口；辅助图显示模板而非展开的实例。", "Then is a partial order, not a document-sequential schedule. Resource edges project accesses in Then topological order; unconstrained actions retain declaration order for display, not inferred compilation scheduling. ReadWrite retains one Binding with input/output ports; auxiliary graphs show templates, not expanded instances."],
+    "invalidId": ["{0} 的 id 为空或重复：{1}", "{0} has an empty or duplicate id: {1}"],
+    "xmlError": ["XML 格式错误：{0}", "Invalid XML: {0}"],
+    "invalidRoot": ["不支持的 XML：根元素必须为 GraphPackage 或 ExecutionPlan。", "Unsupported XML: the root element must be GraphPackage or ExecutionPlan."],
+    "unsupportedGraphVersion": ["不支持的 GraphPackage 版本或阶段：{0}。", "Unsupported GraphPackage version or stage: {0}."],
+    "businessGraph": ["基本图（业务）", "Business graph"],
+    "packageIssue": ["可编辑源问题：{0}", "Editable source issue: {0}"],
+    "missingGraphCategory": ["图元素缺少类别：{0} / {1}", "Graph element is missing a category: {0} / {1}"],
+    "invalidPlan": ["执行计划无效或不支持：{0}", "Invalid or unsupported execution plan: {0}"],
+    "planInfo": ["执行计划", "Execution plan"],
+    "planNotice": ["这是设计用执行计划；查看器展示计划，不编译或运行 VM。双击函数或 Kernel 查看内部步骤。", "This is a design execution plan. The viewer does not compile or execute a VM. Double-click a function or Kernel to inspect its steps."],
+    "targetPlanNotice": ["这是可供编译器装配的执行计划；查看器不编译或运行 VM。双击调用查看其定义。", "This execution plan can be assembled by the compiler. The viewer does not compile or run a VM. Double-click calls to inspect their definitions."],
+    "planStage": ["{0} 执行计划", "{0} execution plan"],
+    "logicalGraph": ["逻辑图", "Logical graph"],
+    "executionGraph": ["执行图", "Execution graph"],
+    "targetGraph": ["执行图 · {0}", "Execution graph · {0}"],
+    "unspecifiedGraph": ["图（未声明类型）", "Graph (type unspecified)"],
+    "unitLabel": ["{0} · {1} 步骤", "{0} · {1} steps"],
+    "inspectUnit": ["查看 {0} 内部步骤 →", "Inspect {0} steps →"],
+    "resourcePlan": ["资源规划（不分配实际内存）", "Resource plan (no actual allocation)"],
+    "resourceBudget": ["{0} 个资源 → {1} 个槽 · {2} 字节 payload", "{0} resources → {1} slots · {2} payload bytes"],
+    "plannedSlot": ["规划槽", "Planned slot"],
+    "staticViews": ["静态只读视图（共享底层存储，无执行指令）", "Static read-only views (shared storage, no instruction)"],
+    "planDefaults": ["计划默认契约", "Plan defaults"],
+    "partitions": ["跨 host 分片示例（接口清单）", "Cross-host partition example (interface manifest)"],
+    "partitionState": ["{0} · {1} 个状态", "{0} · {1} state resources"],
+    "barrierLabel": ["同步屏障 · {0} 个资源", "Barrier · {0} resources"],
+    "missingStructure": ["Graph 缺少 Region 或 Nodes，无法绘制节点。", "Graph requires Region or Nodes to draw its structure."],
+    "legacyArchitecture": ["旧的独立 Architecture 格式已移除，请使用嵌套 Region 示例。", "The legacy standalone Architecture format is no longer supported. Use the nested Region example."],
+    "loading": ["正在读取 {0}…", "Reading {0}…"],
+    "loadProgress": ["加载进度", "Loading progress"],
+    "processing": ["正在处理 {0} · {1}：{2}/{3}", "Processing {0} · {1}: {2}/{3}"],
+    "parseXml": ["解析 XML", "Parsing XML"],
+    "convertExecution": ["转换执行图", "Converting execution graphs"],
+    "convertLogical": ["构建展示模型", "Building the display model"],
+    "registerViews": ["注册导航视图", "Registering navigation views"],
+    "renderView": ["布局与绘制", "Layout and rendering"],
+    "createEdges": ["创建连线", "Creating edges"],
+    "createNodes": ["创建节点", "Creating nodes"],
+    "routeEdges": ["计算连线路径", "Routing edges"],
+    "switchingView": ["正在切换视图 · {0}：{1}/{2}", "Switching view · {0}: {1}/{2}"],
+    "mainOperators": ["主图 · 全部算子/调用", "Main graph · All operations/calls"],
+    "openFailed": ["打开失败：{0}", "Open failed: {0}"],
+    "fileFailed": ["文件未打开，请选择有效的 GraphPackage 或 ExecutionPlan XML。", "No file opened. Choose a valid GraphPackage or ExecutionPlan XML file."],
+    "portCollision": ["端口和资源 id 重复：{0}/{1}", "Port and resource id collision: {0}/{1}"],
+    "elementId": ["元素 id 为空或重复：{0}/{1}", "Empty or duplicate element id: {0}/{1}"],
+    "regionDepth": ["Region 嵌套超过 64 层：{0}", "Region nesting exceeds 64 levels: {0}"],
+    "missingDefinition": ["层调用 {0} 引用不存在的定义：{1}", "Layer call {0} references a missing definition: {1}"],
+    "missingResource": ["节点 {0}/{1} 引用不存在的资源：{2}", "Node {0}/{1} references a missing resource: {2}"],
+    "invalidAccess": ["节点 {0} 的访问类型不受支持：{1}", "Node {0} uses an unsupported access type: {1}"],
+    "duplicateMetadata": ["Region {0}/{1} 只能有一个 Architecture。", "Region {0}/{1} may have only one Architecture element."],
+    "invalidArchitecturePath": ["节点 {0} 的 architecture.path 无效：{1}", "Node {0} has an invalid architecture.path: {1}"],
+    "invalidStep": ["Region {0}/{1} 只支持 step=token。", "Region {0}/{1} supports only step=token."],
+    "invalidBoolean": ["Region {0} 的 {1} 必须为 true 或 false。", "Region {0}: {1} must be true or false."],
+    "invalidDefaultView": ["Region {0} 的 defaultView 无效。", "Region {0} has an invalid defaultView."],
+    "duplicateMetadataChild": ["Architecture 的 {0} 重复。", "Duplicate Architecture element: {0}."],
+    "unknownMetadata": ["Architecture 含未知元数据：{0}", "Unknown Architecture metadata: {0}"],
+    "invalidPort": ["Region {0} 的架构端口无效或重复：{1}", "Region {0} has an invalid or duplicate architecture port: {1}"],
+    "unknownRegionChild": ["Region {0} 含未知元素：{1}", "Region {0} contains an unknown element: {1}"],
+    "unknownNodeChild": ["Nodes 含未知元素：{0}", "Nodes contains an unknown element: {0}"],
+    "mainArchitecture": ["主图 · 元数据架构", "Main graph · Metadata architecture"],
+    "allOperators": ["{0} · 全部算子", "{0} · All operations"],
+    "portBindingMismatch": ["Region {0} 的架构端口与实际绑定不符：{1}", "Region {0} has an architecture port that does not match its bindings: {1}"],
+    "missingHistoryNode": ["导航失败：历史视图中的节点不存在。", "Navigation failed: the historical node no longer exists."],
+    "missingHistoryEdge": ["导航失败：历史视图中的连线不存在。", "Navigation failed: the historical edge no longer exists."],
+    "missingView": ["导航失败：找不到视图 {0}", "Navigation failed: view not found: {0}"],
+    "missingScope": ["找不到所选图或 Region。", "The selected graph or Region was not found."],
+    "expandRegionHint": ["双击展开模块", "Double-click to expand the module"],
+    "expandOperatorsHint": ["双击查看算子", "Double-click to view operations"],
+    "stateBoundary": ["跨 token 状态{0}", "Cross-token state {0}"],
+    "output": ["输出", "output"],
+    "input": ["输入", "input"],
+    "callDepth": ["层调用递归超过 64 层，无法确定资源读写关系。", "Layer calls exceed 64 levels; resource access cannot be determined."],
+    "unusedCallPort": ["层调用 {0} 的端口未被定义使用：{1}", "Layer call {0} has a port unused by its definition: {1}"],
+    "invalidDependency": ["执行依赖无效：{0}", "Invalid execution dependency: {0}"],
+    "backwardDependency": ["执行依赖不是前向依赖：{0}", "Execution dependency is not forward-only: {0}"],
+    "orderDependency": ["执行依赖", "Execution dependency"],
+    "missingDependency": ["执行依赖引用不存在：{0}", "Execution dependency references a missing element: {0}"],
+    "missingOutput": ["输出资源不存在：{0}", "Output resource not found: {0}"],
+    "cycle": ["节点依赖存在循环，无法进行分层布局。", "Node dependencies contain a cycle; layered layout is not possible."],
+    "layout": ["重置布局", "Reset layout"],
+    "executionOrder": ["执行顺序", "Order"],
+    "hiddenWeight": ["权重已隐藏", "Hidden weight"],
+    "hiddenConstant": ["常量已隐藏", "Hidden constant"],
+    "hiddenSourceHelp": ["来源：{0}（{1}）。勾选“显示权重 / 常量”可显示来源节点和连线。", "Source: {0} ({1}). Enable “Weights / constants” to show its node and connection."],
+    "overlappingNodes": ["节点距离过近，无法安全布线；请将节点拖到空白区域。", "Nodes are too close to route safely; move the node into empty space."],
+    "edgeLabel": ["连线：{0} → {1}", "Edge: {0} → {1}"],
+    "noNodes": ["当前图没有可绘制的节点。", "This graph has no drawable nodes."],
+    "graphStatus": ["{0} · {1} · {2} · {3} 个{4} · {5} 个资源/输出节点 · {6} 条连线", "{0} · {1} · {2} · {3} {4} · {5} resource/output nodes · {6} edges"],
+    "modules": ["模块/分组", "modules/groups"],
+    "executionNodes": ["执行节点", "execution nodes"],
+    "drawingFailed": ["绘图失败：{0}", "Drawing failed: {0}"],
+    "overviewClick": ["单击查看节点详情；单击连线高亮两端节点；双击层调用查看模板内部算子。", "Click to inspect node details, click an edge to highlight its endpoints, or double-click a layer call to explore its template."],
+    "overviewRegions": ["当前层级是 architecture.path 元数据生成的查看器模块，不是 GraphPackage 的 Region/Architecture 实体。连线由真实 Binding 聚合；双击模块展开，双击 Call 进入目标 Graph。", "This hierarchy consists of viewer modules generated from architecture.path metadata, not GraphPackage Region/Architecture entities. Edges aggregate real Bindings; double-click a module to expand it or a Call to enter its target Graph."],
+    "overviewMetadata": ["Architecture 是展示元数据，不是执行节点。路径容器仅在查看器内部构建，状态写入保留原执行位置。层定义中的资源和端口是模板，不是具体层实例。", "Architecture is display metadata, not an execution node. Path containers exist only inside the viewer; state writes keep their original execution positions. Definition resources and ports are templates, not concrete layer instances."],
+    "model": ["模型", "Model"],
+    "tips": ["操作提示", "Tips"],
+    "overviewReadable": ["默认使用 100% 可读比例。大图可拖动或搜索探索；“适应画布”用于总览，“可读视图”（F）恢复清晰文字并定位选中节点。输入框内不触发 F 快捷键。", "Default zoom is a readable 100%. Pan or search large graphs. “Fit to canvas” shows an overview; “Readable view” (F) restores clear text and centers the selected node. F is ignored in text fields."],
+    "overviewHistory": ["后退 / 前进（Alt + ← / →）恢复已访问视图的位置、选项与选中内容；新文件会重置导航历史。", "Back / Forward (Alt + ← / →) restores visited views, positions, options and selection. Opening another file resets history."],
+    "overviewControls": ["滚轮缩放 / 拖动节点调整布局 / 拖动空白处平移画布 / 搜索定位。跨层连线绕开中间节点，手动位置在当前文件内保留。默认隐藏权重和常量；连线依据最近写入者，纯执行依赖使用虚线。", "Scroll to zoom, drag nodes to adjust layout, drag empty space to pan, and search to locate nodes. Long edges avoid intermediate nodes; manual positions are retained within the current file. Weights/constants are hidden by default; edges use the latest writer and pure ordering dependencies are dashed."],
+    "templateHint": ["当前为可复用层的模板图。端口是抽象资源，不是某个层实例的实际权重或状态。", "This is a reusable layer template. Ports represent abstract resources, not a particular instance’s weights or state."],
+    "expandRegion": ["展开模块 →", "Expand module →"],
+    "viewOperators": ["查看对应算子 →", "View operations →"],
+    "enterDefinition": ["进入层定义 →", "Enter layer definition →"],
+    "viewAll": ["查看全部算子 →", "View all operations →"],
+    "descendants": ["{0} 个算子/调用；范围为该展示模块的全部后代。", "{0} operations/calls, covering all descendants of this display module."],
+    "descriptionFormula": ["说明与公式", "Description and formula"],
+    "boundaries": ["边界名称", "Boundary labels"],
+    "attributes": ["算子属性", "Operation attributes"],
+    "bindings": ["资源绑定 ({0})", "Resource bindings ({0})"],
+    "boundaryInput": ["边界输入", "Boundary input"],
+    "boundaryOutput": ["边界输出", "Boundary output"],
+    "neighbors": ["相邻节点", "Adjacent nodes"],
+    "noEdges": ["没有可见连接。", "No visible connections."],
+    "rawXml": ["原始 XML", "Raw XML"],
+    "edgeDetails": ["连线详情", "Edge details"],
+    "source": ["起点", "Source"],
+    "target": ["终点", "Target"],
+    "edgeBindings": ["连接绑定 ({0})", "Connection bindings ({0})"],
+    "smallText": ["文字较小，可切换“可读视图”", "Text is small; switch to “Readable view”"]
+  };
+  let language = "zh";
+  const message = (key, ...args) => ({ key, args });
+  function format(value) {
+    if (typeof value !== "object" || value === null || !("key" in value)) return String(value);
+    const pair = messages[value.key];
+    if (!pair) throw new Error(`Missing UI translation: ${value.key}`);
+    return pair[language === "en" ? 1 : 0].replace(/\{(\d+)\}/g, (_, index) => format(value.args[Number(index)]));
+  }
+  const t = (key, ...args) => format(message(key, ...args));
+  class ViewerError extends Error {
+    constructor(key, ...args) {
+      super(t(key, ...args));
+      this.detail = message(key, ...args);
+    }
+  }
+  const errorMessage = error => error instanceof ViewerError ? error.detail : error.message;
+  function localizeStatic() {
+    document.documentElement.lang = language === "en" ? "en" : "zh-CN";
+    document.title = t("title");
+    for (const element of document.querySelectorAll("[data-i18n]"))
+      element.textContent = t(element.dataset.i18n);
+    for (const name of ["title", "aria-label", "placeholder"])
+      for (const element of document.querySelectorAll(`[data-i18n-${name}]`))
+        element.setAttribute(name, t(element.getAttribute(`data-i18n-${name}`)));
+    for (const button of document.querySelectorAll("[data-language]"))
+      button.setAttribute("aria-pressed", String(button.dataset.language === language));
+    updateGraphType();
+  }
+  function setLanguage(next) {
+    if (next === language || state.renderBusy) return;
+    const view = state.root ? captureView() : null;
+    const rawOpen = $("details").querySelector("details")?.open;
+    language = next;
+    localizeStatic();
+    if (view) {
+      $("scope").replaceChildren(new Option(t("mainOperators"), "root"));
+      registerRegionViews();
+      if (!restoreView(view)) return;
+      const raw = $("details").querySelector("details");
+      if (raw && rawOpen) raw.open = true;
+      $("details").scrollTop = view.detailsScroll;
+    } else if (state.emptyMessage) {
+      $("empty").firstElementChild.textContent = t(state.emptyMessage);
+    }
+    if (state.statusMessage) $("status").textContent = format(state.statusMessage);
+  }
+
+  const state = { root: null, definitions: new Map(), resources: new Map(), nodes: [], edges: [],
+    selected: null, selectedEdge: null, matches: [], matchIndex: -1, scale: 1, x: 0, y: 0,
+    width: 1, height: 1, loadId: 0, history: [], historyIndex: -1, viewScope: "",
+    positions: new Map(), layoutKey: "", layoutPriority: "execution",
+    renderGeneration: 0, renderBusy: null };
+  function setRenderBusy(busy) {
+    if (busy && !state.renderBusy) {
+      const controls = Array.from(document.querySelectorAll(
+        "#home, #architecture, #scope, #layout-priority, #back, #forward, #weights, " +
+        "#collapse, #states, #search, #next, #fit, #layout, #readable, #plus, #minus, [data-language]"));
+      state.renderBusy = controls.map(control => [control, control.disabled]);
+      for (const control of controls) control.disabled = true;
+      $("canvas").style.pointerEvents = "none";
+      $("canvas").setAttribute("aria-busy", "true");
+    } else if (!busy && state.renderBusy) {
+      for (const [control, disabled] of state.renderBusy) control.disabled = disabled;
+      state.renderBusy = null;
+      $("canvas").style.pointerEvents = "";
+      $("canvas").removeAttribute("aria-busy");
+    }
+  }
+  function setRenderControlDisabled(id, disabled) {
+    const control = $(id);
+    const saved = state.renderBusy?.find(([item]) => item === control);
+    if (saved) saved[1] = disabled;
+    else control.disabled = disabled;
+  }
+  const children = (element, name) => Array.from(element?.children || []).filter(e => e.localName === name);
+  const child = (element, name) => children(element, name)[0];
+  const attr = (element, name) => element?.getAttribute(name) || "";
+  const svgElement = (name, attrs = {}) => {
+    const element = document.createElementNS(NS, name);
+    for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, value);
+    return element;
+  };
+  const text = (parent, tag, value, className) => {
+    const element = document.createElement(tag);
+    element.textContent = value;
+    if (className) element.className = className;
+    parent.append(element);
+    return element;
+  };
+  function status(message, error = false) {
+    state.statusMessage = message;
+    $("status").textContent = format(message);
+    $("status").classList.toggle("error", error);
+  }
+  function graphType() {
+    if (state.plan) return t("targetGraph", state.plan.kind.toUpperCase());
+    const stage = attr(state.root, "stage");
+    if (stage) return t(stage === "business" ? "businessGraph" : stage === "logical" ? "logicalGraph" : "executionGraph");
+    return t("unspecifiedGraph");
+  }
+  function updateGraphType() {
+    $("graph-kind").hidden = !state.root;
+    $("graph-kind").textContent = state.root ? graphType() : "";
+  }
+  function namedMap(container, tag) {
+    const result = new Map();
+    if (!container) return result;
+    for (const element of children(container, tag)) {
+      const id = attr(element, "id");
+      if (!id || result.has(id)) throw new ViewerError("invalidId", tag, id);
+      result.set(id, element);
+    }
+    return result;
+  }
+  async function parseXml(source, checkpoint) {
+    await checkpoint("parseXml", 0, 1);
+    const documentXml = new DOMParser().parseFromString(source, "application/xml");
+    const error = documentXml.querySelector("parsererror");
+    if (error) throw new ViewerError("xmlError", error.textContent.trim().slice(0, 220));
+    const root = documentXml.documentElement;
+    if (root.localName === "ExecutionPlan") return parseExecutionPlan(root, checkpoint);
+    if (root.localName !== "GraphPackage") throw new ViewerError("invalidRoot");
+    if (attr(root, "version") !== "1" || !["business", "logical", "execution"].includes(attr(root, "stage")))
+      throw new ViewerError("unsupportedGraphVersion", `${attr(root, "version")} / ${attr(root, "stage")}`);
+    return parseGraphPackage(root, checkpoint);
+  }
+  async function parseGraphPackage(source, checkpoint) {
+    const rootId = attr(source, "main");
+    const sourceDefinitions = namedMap(child(source, "Graphs"), "Graph");
+    const sourceActionIds = new Map(Array.from(sourceDefinitions, ([id, graph]) =>
+      [id, new Set(Array.from(child(graph, "Actions")?.children || [], item => attr(item, "id")))]));
+    const issues = [], originals = new WeakMap();
+    const issue = detail => issues.push(detail);
+    if (!rootId) issue("GraphPackage main is missing; no main graph was inferred.");
+    else if (!sourceDefinitions.has(rootId)) issue(`main Graph '${rootId}' is missing.`);
+    const documentXml = document.implementation.createDocument("", "Graph");
+    const copy = element => documentXml.importNode(element, true);
+    const create = (name, attributes = {}) => {
+      const element = documentXml.createElement(name);
+      for (const [key, value] of Object.entries(attributes))
+        if (value) element.setAttribute(key, value);
+      return element;
+    };
+    const converted = documentXml.documentElement;
+    converted.setAttribute("stage", attr(source, "stage"));
+    converted.setAttribute("version", attr(source, "version"));
+    const resources = create("Resources");
+    const table = create("LayerDefinitions");
+    const nodeOrder = new WeakMap();
+    const indexes = new WeakMap(), resourceIndexes = new WeakMap(), exposedIndexes = new WeakMap();
+    const graphResources = graph => {
+      if (!graph) return new Map();
+      if (!resourceIndexes.has(graph)) resourceIndexes.set(graph, namedMap(child(graph, "Resources"), "Resource"));
+      return resourceIndexes.get(graph);
+    };
+    const totalNodes = Array.from(sourceDefinitions.values()).reduce((sum, definition) =>
+      sum + (child(definition, "Actions")?.children.length || 0), 0);
+    let completedNodes = 0;
+    converted.append(resources, table);
+
+    const annotation = (element, includeBoundary = false) => {
+      const sourceAnnotation = child(element, "Metadata");
+      if (!sourceAnnotation && !attr(element, "description") && !attr(element, "name")) return null;
+      const attributes = new Map(children(sourceAnnotation, "Entry")
+        .map(item => [attr(item, "key"), attr(item, "value")]));
+      const result = create("Architecture", {
+        name: attr(element, "name") || attributes.get("architecture.name"),
+        role: attributes.get("architecture.role"),
+        path: attributes.get("architecture.path"),
+      });
+      for (const name of ["step", "defaultView", "defaultCollapsed", "repeatGroup"]) {
+        const value = attributes.get(`architecture.${name}`) || attributes.get(name);
+        if (value) result.setAttribute(name, value);
+      }
+      const description = [attr(element, "description") || attributes.get("architecture.description"),
+        includeBoundary && attr(element, "compileBoundary") ? `Compile boundary: ${attr(element, "compileBoundary")}` : ""]
+        .filter(Boolean).join("\n");
+      if (description) {
+        const item = create("Description");
+        item.textContent = description;
+        result.append(item);
+      }
+      const formula = attributes.get("architecture.formula") || attributes.get("formula");
+      if (formula) {
+        const item = create("Formula");
+        item.textContent = formula;
+        result.append(item);
+      }
+      return result;
+    };
+    const tensorAttributes = resource => {
+      const tensor = child(resource, "Tensor");
+      return {
+        elementType: attr(tensor, "elementType"),
+        shape: children(tensor, "Dimension").map(item => attr(item, "value")).join("x"),
+        layout: attr(tensor, "layout"),
+      };
+    };
+    const resource = item => {
+      const result = create("Resource", {
+        id: attr(item, "id"), kind: attr(item, "usage") || (attr(item, "isState") === "true" ? "State" : attr(item, "graphIO") || "Internal"),
+        graphIO: attr(item, "graphIO") || "Internal", scope: attr(item, "scope") || "Call",
+        isState: attr(item, "isState") || "false", permission: attr(item, "permission") || "ReadWrite",
+        usage: attr(item, "usage"), category: attr(item, "category") || "resource",
+        bindingKey: attr(item, "bindingKey"), ...tensorAttributes(item),
+      });
+      const storage = child(item, "Storage");
+      if (storage) result.append(copy(storage));
+      originals.set(result, item);
+      return result;
+    };
+    function definitionIndex(definition) {
+      if (indexes.has(definition)) return indexes.get(definition);
+      const resources = graphResources(definition);
+      const actions = new Map();
+      const accesses = new Map(), dependencies = new Map();
+      for (const action of child(definition, "Actions")?.children || []) {
+        const id = attr(action, "id");
+        if (!id || actions.has(id)) throw new ViewerError("invalidId", "Action", id);
+        actions.set(id, action);
+        accesses.set(id, children(action, "Binding"));
+      }
+      for (const dependency of children(child(definition, "GraphFlow"), "Then")) {
+        const fromGraph = attr(dependency, "fromGraph") || attr(definition, "id");
+        const toGraph = attr(dependency, "toGraph") || attr(definition, "id");
+        if (!sourceActionIds.get(fromGraph)?.has(attr(dependency, "from")) ||
+            !sourceActionIds.get(toGraph)?.has(attr(dependency, "to")))
+          issue(`Then ${fromGraph}/${attr(dependency, "from")} → ${toGraph}/${attr(dependency, "to")} has a missing reference.`);
+        if (fromGraph !== attr(definition, "id") || toGraph !== attr(definition, "id")) continue;
+        const id = attr(dependency, "to");
+        if (!dependencies.has(id)) dependencies.set(id, []);
+        dependencies.get(id).push(dependency);
+      }
+      const result = { resources, actions, accesses, dependencies };
+      indexes.set(definition, result);
+      return result;
+    }
+    const dependencies = (sourceNode, definition) => {
+      const result = create("DependsOn");
+      for (const edge of definitionIndex(definition).dependencies.get(attr(sourceNode, "id")) || [])
+        if (definitionIndex(definition).actions.has(attr(edge, "from")))
+          result.append(create("ElementRef", { id: attr(edge, "from"), edgeKind: "then" }));
+      return result;
+    };
+    const node = (sourceNode, definition, exposedResources) => {
+      const result = sourceNode.localName === "Call"
+        ? create("Call", { id: attr(sourceNode, "id"), definition: attr(sourceNode, "target") })
+        : create("Node", { id: attr(sourceNode, "id"),
+          operation: `${attr(sourceNode, "operation")}@${attr(sourceNode, "version")}` });
+      result.setAttribute("category", attr(sourceNode, "category") || (sourceNode.localName === "Call" ? "call" : "operation"));
+      originals.set(result, sourceNode);
+      if (sourceNode.localName === "Call" && !sourceDefinitions.has(attr(sourceNode, "target")))
+        issue(`Call ${attr(definition, "id")}/${attr(sourceNode, "id")} targets missing Graph '${attr(sourceNode, "target")}'.`);
+      const index = definitionIndex(definition);
+      const resourcesByGraphId = index.resources;
+      const sourceBindings = index.accesses.get(attr(sourceNode, "id")) || [];
+      if (sourceBindings.length) {
+        const bindings = create("Bindings");
+        for (const sourceBinding of sourceBindings) {
+          const targetKind = attr(sourceBinding, "targetKind"), target = attr(sourceBinding, "target");
+          const property = attr(sourceBinding, "targetProperty");
+          let targetGraph, instance = "";
+          if (targetKind === "Graph") targetGraph = sourceDefinitions.get(target || attr(definition, "id"));
+          else if (targetKind === "Call") {
+            instance = target;
+            const call = index.actions.get(target);
+            if (call?.localName === "Call") targetGraph = sourceDefinitions.get(attr(call, "target"));
+          }
+          const sourceResource = graphResources(targetGraph).get(property);
+          const local = targetGraph === definition && targetKind === "Graph";
+          const resourceId = local ? property : `${targetKind}:${target || attr(definition, "id")}/${property}`;
+          if (!sourceResource) issue(`Binding ${attr(definition, "id")}/${attr(sourceNode, "id")}.${attr(sourceBinding, "property")} → ${targetKind}:${target}/${property} is unresolved.`);
+          const binding = create("Binding", {
+            port: attr(sourceBinding, "property"), resource: resourceId,
+            targetKind, target, targetProperty: property,
+            access: attr(sourceBinding, "access"),
+          });
+          if (!resourcesByGraphId.has(resourceId) || !local) {
+            if (!exposedIndexes.has(exposedResources))
+              exposedIndexes.set(exposedResources, new Set(children(exposedResources, "Resource").map(item => attr(item, "id"))));
+            const exposedIds = exposedIndexes.get(exposedResources);
+            if (!exposedIds.has(resourceId)) {
+              const exposed = sourceResource ? resource(sourceResource) : create("Resource", { category: "unresolved", kind: "Unresolved" });
+              exposed.setAttribute("id", resourceId);
+              exposedResources.append(exposed);
+              exposedIds.add(resourceId);
+            }
+          }
+          bindings.append(binding);
+        }
+        result.append(bindings);
+      }
+      result.append(dependencies(sourceNode, definition));
+      const metadata = annotation(sourceNode);
+      if (metadata) result.append(metadata);
+      for (const name of ["Attributes", "Precision", "Implementation", "Sources", "Metadata"]) {
+        const item = child(sourceNode, name);
+        if (item) result.append(copy(item));
+      }
+      return result;
+    };
+    const region = async (definition, exposedResources) => {
+      definitionIndex(definition);
+      const result = create("Region", {
+        id: attr(definition, "id"),
+        type: "graph",
+        name: attr(definition, "name") || attr(definition, "id"),
+      });
+      const metadata = annotation(definition, true);
+      if (metadata) result.append(metadata);
+      const declared = Array.from(child(definition, "Actions")?.children || []);
+      const index = definitionIndex(definition);
+      const pending = new Map(declared.map(item => [attr(item, "id"), 0]));
+      const outgoing = new Map(declared.map(item => [attr(item, "id"), []]));
+      for (const [to, flows] of index.dependencies) for (const flow of flows) {
+        const from = attr(flow, "from");
+        if (!pending.has(from) || !pending.has(to)) continue;
+        pending.set(to, pending.get(to) + 1); outgoing.get(from).push(to);
+      }
+      const ready = declared.filter(item => pending.get(attr(item, "id")) === 0);
+      for (let i = 0; i < ready.length; i++) for (const to of outgoing.get(attr(ready[i], "id"))) {
+        pending.set(to, pending.get(to) - 1);
+        if (!pending.get(to)) ready.push(index.actions.get(to));
+      }
+      if (ready.length !== declared.length) issue(`Graph '${attr(definition, "id")}' has cyclic Then constraints.`);
+      const sourceNodes = ready.length === declared.length ? ready : declared;
+      const paths = sourceNodes.map(sourceNode => {
+        const attribute = children(child(sourceNode, "Metadata"), "Entry")
+          .find(item => attr(item, "key") === "architecture.path");
+        if (!attribute) return null;
+        const path = attr(attribute, "value").split("/");
+        if (path.length > 64 || path.some(part => !part.trim()))
+          throw new ViewerError("invalidArchitecturePath", attr(sourceNode, "id"), attr(attribute, "value"));
+        return path;
+      });
+      const annotatedPaths = paths.filter(Boolean);
+      const rootPath = annotatedPaths.length &&
+        annotatedPaths.every(path => path[0] === annotatedPaths[0][0])
+        ? annotatedPaths[0][0] : "";
+      const groups = new Map(rootPath ? [[rootPath, result]] : []);
+      const ids = new Set([attr(definition, "id"), ...sourceNodes.map(item => attr(item, "id"))]);
+      if (annotatedPaths.length && !metadata) result.append(create("Architecture"));
+      for (const [index, sourceNode] of sourceNodes.entries()) {
+        if (completedNodes++ % 64 === 0)
+          await checkpoint("convertLogical", completedNodes - 1, totalNodes);
+        const item = node(sourceNode, definition, exposedResources);
+        nodeOrder.set(item, index);
+        let parent = result;
+        const path = paths[index];
+        if (path) {
+          for (let depth = rootPath ? 1 : 0; depth < path.length; depth++) {
+            const prefix = path.slice(0, depth + 1).join("/");
+            if (!groups.has(prefix)) {
+              const base = `architecture:${prefix}`;
+              let id = base;
+              for (let suffix = 1; ids.has(id); suffix++) id = `${base}:${suffix}`;
+              ids.add(id);
+              const group = create("Region", {
+                id, type: "architecture", name: path[depth], path: prefix,
+              });
+              group.append(create("Architecture"));
+              parent.append(group);
+              groups.set(prefix, group);
+            }
+            parent = groups.get(prefix);
+          }
+          const itemMetadata = child(item, "Architecture");
+          if (parent !== result && itemMetadata) {
+            parent.setAttribute("name", attr(itemMetadata, "name") || path[path.length - 1]);
+            parent.replaceChild(copy(itemMetadata), child(parent, "Architecture"));
+          }
+        }
+        parent.append(item);
+      }
+      return result;
+    };
+
+    const rootDefinition = sourceDefinitions.get(rootId);
+    for (const item of children(child(rootDefinition, "Resources"), "Resource")) resources.append(resource(item));
+    if (rootDefinition) converted.append(await region(rootDefinition, resources));
+    const outputs = create("Outputs");
+    for (const item of children(child(rootDefinition, "Resources"), "Resource"))
+      if (["Out", "InOut"].includes(attr(item, "graphIO")))
+        outputs.append(create("ResourceRef", { id: attr(item, "id") }));
+    converted.append(outputs);
+    for (const [id, definition] of sourceDefinitions) {
+      if (id === rootId) continue;
+      const layer = create("LayerDefinition", { id: `@graph:${id}` });
+      const ports = create("Ports"), locals = create("LocalResources");
+      for (const item of children(child(definition, "Resources"), "Resource")) {
+        const kind = attr(item, "graphIO");
+        const itemResource = resource(item);
+        if (["In", "Out", "InOut"].includes(kind)) {
+          itemResource.setAttribute("access", kind === "In" ? "Read" : kind === "Out" ? "Write" : "ReadWrite");
+          // Ports retain the full resource contract, independently of their direction.
+          const port = create("Port");
+          for (const attribute of itemResource.attributes) port.setAttribute(attribute.name, attribute.value);
+          originals.set(port, item);
+          ports.append(port);
+        } else locals.append(itemResource);
+      }
+      layer.append(ports, locals, await region(definition, locals));
+      table.append(layer);
+    }
+    await checkpoint("convertLogical", totalNodes, totalNodes);
+    for (const call of converted.getElementsByTagName("Call")) {
+      const target = attr(call, "definition");
+      if (target === rootId && rootDefinition) call.setAttribute("definition", "root");
+      else call.setAttribute("definition", `@graph:${target}`);
+    }
+    return { root: converted, definitions: namedMap(table, "LayerDefinition"),
+      resources: namedMap(resources, "Resource"), plan: null, nodeOrder,
+      package: { root: source, issues, originals, graphs: sourceDefinitions, main: rootId } };
+  }
+  function parseExecutionPlan(planRoot, checkpoint) {
+    if (attr(planRoot, "schema") === "sharp-inference") return parseTargetExecutionPlan(planRoot);
+    const fail = detail => { throw new ViewerError("invalidPlan", detail); };
+    const kind = attr(planRoot, "kind");
+    if (attr(planRoot, "schema") !== "rwkv7-experiment" || attr(planRoot, "version") !== "1" ||
+        !["il", "cpu", "gpu"].includes(kind)) fail("schema / version / kind");
+    if (attr(child(planRoot, "Defaults"), "order") !== "document-sequential") fail("order");
+    const definitions = namedMap(child(planRoot, "Definitions"), "Definition");
+    const entries = children(child(planRoot, "EntryPoints"), "Entry");
+    if (!entries.length || entries.some(entry => !attr(entry, "name") || !child(entry, "Region")) ||
+        new Set(entries.map(entry => attr(entry, "name"))).size !== entries.length) fail("EntryPoints");
+    const documentXml = document.implementation.createDocument("", "Graph");
+    const root = documentXml.documentElement;
+    root.setAttribute("kind", `${kind.toUpperCase()} ExecutionPlan`);
+    const copy = element => documentXml.importNode(element, true);
+    const create = (name, attributes = {}) => {
+      const element = documentXml.createElement(name);
+      for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+      return element;
+    };
+    for (const name of ["Identity", "Model", "Resources", "Inputs", "Outputs", "GraphState"]) {
+      const element = child(planRoot, name);
+      if (!element) fail(name);
+      root.append(copy(element));
+    }
+    async function parseTargetExecutionPlan(planRoot) {
+      const fail = detail => { throw new ViewerError("invalidPlan", detail); };
+      const kind = attr(planRoot, "kind");
+      if (attr(planRoot, "version") !== "1" || !["il", "cpu", "gpu"].includes(kind)) fail("schema / version / kind");
+      if (kind === "il") {
+        const graph = child(planRoot, "GraphPackage");
+        if (!graph) fail("IL GraphPackage");
+        const parsed = await parseXml(new XMLSerializer().serializeToString(graph), checkpoint);
+        parsed.plan = { root: planRoot, kind, originals: new WeakMap(), owners: new Map(), unitPlans: new Map() };
+        return parsed;
+      }
+      const documentXml = document.implementation.createDocument("", "Graph");
+      const root = documentXml.documentElement;
+      root.setAttribute("kind", `${kind.toUpperCase()} ExecutionPlan`);
+      const create = (name, attributes = {}) => {
+        const element = documentXml.createElement(name);
+        for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+        return element;
+      };
+      const copy = element => documentXml.importNode(element, true);
+      const metadata = child(child(planRoot, "Bindings"), "Graph");
+      for (const name of ["Identity", "Model", "Inputs", "Outputs"]) {
+        const element = child(metadata, name);
+        if (element) root.append(copy(element));
+      }
+      if (!child(root, "Identity")) root.append(create("Identity", { name: attr(planRoot, "name") }));
+      const slots = namedMap(child(planRoot, "Slots"), "Slot");
+      const metadataResources = namedMap(child(metadata, "Resources"), "Resource");
+      const resources = create("Resources"); root.append(resources);
+      for (const [id, slot] of slots) {
+        const source = metadataResources.get(id);
+        const kind = attr(source, "kind") || (attr(slot, "scope") === "Global" ? attr(slot, "bindingKey") ? "Weight" : "Constant"
+          : attr(slot, "scope") === "Session" ? "SessionState" : "Temporary");
+        resources.append(create("Resource", { id, kind, scope: attr(slot, "scope"),
+          elementType: attr(slot, "elementType"), shape: attr(slot, "shape") }));
+      }
+      const definitions = namedMap(child(planRoot, "Definitions"), "Definition");
+      const entries = children(child(planRoot, "EntryPoints"), "Entry");
+      if (!entries.length) fail("EntryPoints");
+      const parameterKinds = new Map(Array.from(definitions, ([id]) => [id, new Map()]));
+      const resourceKinds = new Map(Array.from(resources.children, resource => [attr(resource, "id"), attr(resource, "kind")]));
+      function addKinds(definition, parameter, kinds) {
+        const ports = parameterKinds.get(definition);
+        if (!ports) fail(`definition ${definition}`);
+        if (!ports.has(parameter)) ports.set(parameter, new Set());
+        const known = ports.get(parameter), before = known.size;
+        for (const kind of kinds) if (kind) known.add(kind);
+        return before !== known.size;
+      }
+      for (const entry of entries)
+        for (const argument of children(child(entry, "Arguments"), "Argument"))
+          addKinds(attr(entry, "definition"), attr(argument, "parameter"), [resourceKinds.get(attr(argument, "source"))]);
+      for (let pass = 0; pass < definitions.size; pass++) {
+        let changed = false;
+        for (const [id, definition] of definitions)
+          for (const node of children(child(definition, "Body"), "Node"))
+            for (const instruction of Array.from(node.children).filter(element => ["Call", "Dispatch"].includes(element.localName)))
+              for (const argument of children(child(instruction, "Arguments"), "Argument"))
+                changed = addKinds(attr(instruction, "definition"), attr(argument, "parameter"),
+                  parameterKinds.get(id).get(attr(argument, "source")) || []) || changed;
+        if (!changed) break;
+      }
+      const originals = new WeakMap(), owners = new Map(), unitPlans = new Map();
+      const table = create("LayerDefinitions"); root.append(table);
+      const argumentsOf = (source, targetParameters) => {
+        const result = create("Bindings");
+        for (const argument of children(child(source, "Arguments"), "Argument")) {
+          const port = attr(argument, "parameter"), parameter = targetParameters.get(port);
+          if (!parameter) fail(`parameter ${port}`);
+          result.append(create("Binding", { port, resource: attr(argument, "source"),
+            access: attr(parameter, "access"), byteOffset: attr(argument, "byteOffset") || "0" }));
+        }
+        return result;
+      };
+      for (const [id, definition] of definitions) {
+        const normalized = create("LayerDefinition", { id });
+        const ports = create("Ports"); normalized.append(ports);
+        const parameters = new Map();
+        for (const parameter of children(child(definition, "Parameters"), "Parameter")) {
+          const name = attr(parameter, "name");
+          if (!name || parameters.has(name)) fail(`parameter ${id}/${name}`);
+          parameters.set(name, parameter);
+          const kinds = parameterKinds.get(id).get(name) || new Set();
+          const resourceKind = kinds.size === 1 ? Array.from(kinds)[0]
+            : kinds.size && Array.from(kinds).every(kind => ["Weight", "Constant"].includes(kind)) ? "Weight" : "Port";
+          ports.append(create("Port", { id: name, access: attr(parameter, "access"),
+            elementType: attr(parameter, "elementType"), shape: attr(parameter, "shape"),
+            resourceKind }));
+        }
+        const nodeIds = new Set(children(child(definition, "Body"), "Node").map(node => attr(node, "id")));
+        let bodyId = "@body";
+        while (nodeIds.has(bodyId)) bodyId += ":";
+        const body = create("Region", { id: bodyId, type: attr(definition, "kind").toLowerCase(), name: id });
+        for (const sourceNode of children(child(definition, "Body"), "Node")) {
+          const instruction = Array.from(sourceNode.children).find(element =>
+            ["Operation", "Call", "Dispatch", "Barrier"].includes(element.localName));
+          if (!instruction) fail(`instruction ${id}/${attr(sourceNode, "id")}`);
+          let node;
+          if (instruction.localName === "Operation") {
+            node = create("Node", { id: attr(sourceNode, "id"), operation: attr(instruction, "name") });
+            node.append(argumentsOf(instruction, new Map(children(child(instruction, "Accesses"), "Access").map(access =>
+              [attr(access, "port"), create("Parameter", { access: attr(access, "value") })]))));
+            const attributes = child(instruction, "Attributes");
+            if (attributes) node.append(copy(attributes));
+          } else if (instruction.localName === "Barrier") {
+            node = create("Node", { id: attr(sourceNode, "id"), operation: "Barrier",
+              resources: children(instruction, "ResourceRef").map(resource => attr(resource, "id")).join(" ") });
+          } else {
+            const target = definitions.get(attr(instruction, "definition"));
+            if (!target) fail(`definition ${attr(instruction, "definition")}`);
+            node = create("Call", { id: attr(sourceNode, "id"), definition: attr(target, "id") });
+            if (["Kernel", "Function"].includes(attr(target, "kind"))) {
+              node.setAttribute("unitKind", attr(target, "kind"));
+              node.setAttribute("steps", String(children(child(target, "Body"), "Node").length));
+            }
+            node.append(argumentsOf(instruction, new Map(children(child(target, "Parameters"), "Parameter").map(parameter =>
+              [attr(parameter, "name"), parameter]))));
+          }
+          const depends = create("DependsOn");
+          for (const reference of children(child(sourceNode, "DependsOn"), "NodeRef"))
+            depends.append(create("ElementRef", { id: attr(reference, "id") }));
+          node.append(depends); originals.set(node, sourceNode); body.append(node);
+        }
+        normalized.append(body); owners.set(id, definition); table.append(normalized);
+      }
+      function entryRegion(entry) {
+        const target = definitions.get(attr(entry, "definition"));
+        if (!target) fail(`entry ${attr(entry, "name")}`);
+        const region = create("Region", { id: "entry", type: "graph", name: attr(entry, "name") });
+        const call = create("Call", { id: "invoke", definition: attr(target, "id") });
+        call.append(argumentsOf(entry, new Map(children(child(target, "Parameters"), "Parameter").map(parameter =>
+          [attr(parameter, "name"), parameter]))));
+        originals.set(call, entry); region.append(call);
+        return region;
+      }
+      root.append(entryRegion(entries[0])); owners.set("root", entries[0]);
+      for (const entry of entries.slice(1)) {
+        const id = `@entry:${encodeURIComponent(attr(entry, "name"))}`;
+        if (definitions.has(id)) fail(`entry ${id}`);
+        const scope = create("LayerDefinition", { id }), ports = create("Ports");
+        for (const resource of resources.children) {
+          const port = create("Port", Object.fromEntries(Array.from(resource.attributes).map(a => [a.name, a.value])));
+          port.setAttribute("access", ["Weight", "Constant", "Input"].includes(attr(resource, "kind")) ? "Read" : "ReadWrite");
+          ports.append(port);
+        }
+        scope.append(ports, entryRegion(entry)); table.append(scope); owners.set(id, entry);
+      }
+      return { root, definitions: namedMap(table, "LayerDefinition"), resources: namedMap(resources, "Resource"),
+        plan: { root: planRoot, kind, originals, owners, unitPlans } };
+    }
+    const table = create("LayerDefinitions"); root.append(table);
+    const originals = new WeakMap(), owners = new Map([["root", entries[0]]]), unitPlans = new Map();
+    const scopeIds = new Set(["root"]);
+    const serial = kind !== "il";
+    function region(source, unitIds = new Map()) {
+      const result = create("Region", Object.fromEntries(Array.from(source.attributes).map(a => [a.name, a.value])));
+      originals.set(result, source);
+      let previous = "", barrierIndex = 0;
+      for (const element of source.children) {
+        let item;
+        if (element.localName === "Unit") continue;
+        if (element.localName === "Region") item = region(element, unitIds);
+        else if (["Node", "Call", "Attributes", "Architecture", "DependsOn"].includes(element.localName)) item = copy(element);
+        else if (element.localName === "Invoke") {
+          const unit = unitIds.get(attr(element, "unit"));
+          if (!unit) fail(`Invoke ${attr(element, "unit")}`);
+          if (unit.invoked) fail(`duplicate Invoke ${attr(element, "unit")}`);
+          unit.invoked = true;
+          item = create("Call", {
+            id: attr(unit.source, "id"), definition: unit.id,
+            unitKind: attr(unit.source, "kind"), steps: String(children(child(unit.source, "Body"), "Operation").length)
+          });
+          for (const name of ["threads", "groups", "indexing", "implementation"])
+            if (attr(unit.source, name)) item.setAttribute(name, attr(unit.source, name));
+          const bindings = create("Bindings");
+          for (const parameter of children(child(unit.source, "Parameters"), "Parameter"))
+            bindings.append(create("Binding", {
+              port: attr(parameter, "resource"), resource: attr(parameter, "resource"), access: attr(parameter, "access")
+            }));
+          item.append(bindings); originals.set(item, unit.source);
+        } else if (element.localName === "Barrier") {
+          const resourceIds = attr(element, "resources").trim().split(/\s+/).filter(Boolean);
+          if (kind !== "gpu" || attr(element, "kind") !== "uav" || !resourceIds.length ||
+              new Set(resourceIds).size !== resourceIds.length) fail("Barrier");
+          item = create("Node", {
+            id: `@barrier:${attr(source, "id")}:${barrierIndex++}`, operation: "Barrier",
+            barrierKind: attr(element, "kind"), resources: attr(element, "resources")
+          });
+          originals.set(item, element);
+        } else fail(`Region / ${element.localName}`);
+        if (["Region", "Node", "Call"].includes(item.localName)) {
+          if (serial && previous) {
+            let depends = child(item, "DependsOn");
+            if (!depends) { depends = create("DependsOn"); item.append(depends); }
+            if (!children(depends, "ElementRef").some(ref => attr(ref, "id") === previous))
+              depends.append(create("ElementRef", { id: previous }));
+          }
+          previous = attr(item, "id");
+          if (!originals.has(item)) originals.set(item, element);
+        }
+        result.append(item);
+      }
+      return result;
+    }
+    for (const [id, definition] of definitions) {
+      if (scopeIds.has(id)) fail(`definition ${id}`);
+      scopeIds.add(id);
+      const normalized = create("LayerDefinition", { id });
+      owners.set(id, definition);
+      for (const name of ["Ports", "LocalResources"]) {
+        if (!child(definition, name)) fail(`${id} / ${name}`);
+        normalized.append(copy(child(definition, name)));
+      }
+      const resources = new Map([...namedMap(child(definition, "Ports"), "Port"),
+        ...namedMap(child(definition, "LocalResources"), "Resource")]);
+      for (const resource of resources.values()) {
+        const baseId = attr(resource, "viewOf");
+        if (!baseId) continue;
+        const base = resources.get(baseId);
+        if (!base || base === resource || attr(base, "viewOf") ||
+            attr(resource, "access") !== "Read" || attr(resource, "binding") !== "frame-static" ||
+            attr(resource, "byteOffset") !== "0") fail(`static view ${id}/${attr(resource, "id")}`);
+      }
+      const units = new Map();
+      for (const unit of definition.getElementsByTagName("Unit")) {
+        const unitId = attr(unit, "id"), key = `@unit:${encodeURIComponent(id)}:${encodeURIComponent(unitId)}`;
+        if (!unitId || units.has(unitId) || scopeIds.has(key)) fail(`unit ${id}/${unitId}`);
+        const expected = kind === "gpu" ? "Kernel" : "Function";
+        if (kind === "il" || attr(unit, "kind") !== expected) fail(`unit kind ${id}/${unitId}`);
+        scopeIds.add(key); units.set(unitId, { id: key, source: unit, invoked: false });
+        const unitDefinition = create("LayerDefinition", { id: key });
+        owners.set(key, unit);
+        unitPlans.set(key, child(definition, "ResourcePlan"));
+        const ports = create("Ports"); unitDefinition.append(ports);
+        const parameters = new Map();
+        for (const parameter of children(child(unit, "Parameters"), "Parameter")) {
+          const resourceId = attr(parameter, "resource");
+          if (!resourceId || parameters.has(resourceId)) fail(`duplicate unit parameter ${id}/${resourceId}`);
+          parameters.set(resourceId, parameter);
+        }
+        for (const [resourceId, parameter] of parameters) {
+          const resource = resources.get(resourceId);
+          if (!resource) fail(`unit resource ${id}/${resourceId}`);
+          const port = create("Port", { id: resourceId, access: attr(parameter, "access") });
+          for (const name of ["elementType", "shape", "layout"])
+            if (attr(resource, name)) port.setAttribute(name, attr(resource, name));
+          const tensor = child(resource, "Tensor");
+          if (tensor) port.append(copy(tensor));
+          const storage = resources.get(attr(resource, "viewOf")) || resource;
+          const resourceKind = attr(storage, "kind") || attr(storage, "resourceKind");
+          if (resourceKind) port.setAttribute("resourceKind", resourceKind);
+          ports.append(port);
+        }
+        const body = create("Region", { id: "body", type: expected.toLowerCase(), name: `${id} / ${unitId}` });
+        let previous = "";
+        const operations = children(child(unit, "Body"), "Operation");
+        if (!operations.length) fail(`empty unit ${id}/${unitId}`);
+        for (const operation of operations) {
+          const node = create("Node", Object.fromEntries(Array.from(operation.attributes).map(a => [a.name, a.value])));
+          for (const element of operation.children) node.append(copy(element));
+          if (previous) {
+            const depends = create("DependsOn"); depends.append(create("ElementRef", { id: previous })); node.append(depends);
+          }
+          previous = attr(node, "id"); originals.set(node, operation); body.append(node);
+        }
+        unitDefinition.append(body); table.append(unitDefinition);
+      }
+      if (!child(definition, "Region")) fail(`definition body ${id}`);
+      normalized.append(region(child(definition, "Region"), units));
+      for (const barrier of normalized.getElementsByTagName("Node"))
+        if (attr(barrier, "operation") === "Barrier")
+          for (const resource of attr(barrier, "resources").split(/\s+/))
+            if (!resources.has(resource)) fail(`barrier resource ${id}/${resource}`);
+      if (Array.from(units.values()).some(unit => !unit.invoked)) fail(`uninvoked unit ${id}`);
+      table.append(normalized);
+    }
+    root.append(region(child(entries[0], "Region")));
+    for (const [index, entry] of entries.entries()) {
+      if (index === 0) continue;
+      const id = `@entry:${encodeURIComponent(attr(entry, "name"))}`;
+      if (!attr(entry, "name") || scopeIds.has(id)) fail(`entry ${attr(entry, "name")}`);
+      scopeIds.add(id); owners.set(id, entry);
+      const scope = create("LayerDefinition", { id });
+      const ports = create("Ports");
+      for (const resource of children(child(planRoot, "Resources"), "Resource")) {
+        const port = create("Port", { id: attr(resource, "id"),
+          access: ["Input", "Weight", "Constant"].includes(attr(resource, "kind")) ? "Read" : "ReadWrite" });
+        for (const name of ["elementType", "shape", "scope", "kind"]) if (attr(resource, name)) port.setAttribute(name, attr(resource, name));
+        ports.append(port);
+      }
+      const body = region(child(entry, "Region"));
+      const metadata = create("Architecture", { defaultView: "architecture" });
+      if (attr(entry, "step") === "one-token") metadata.setAttribute("step", "token");
+      body.prepend(metadata);
+      scope.append(ports, body); table.append(scope);
+    }
+    const metadata = create("Architecture", { defaultView: "architecture" });
+    if (attr(entries[0], "step") === "one-token") metadata.setAttribute("step", "token");
+    child(root, "Region").prepend(metadata);
+    return { root, definitions: namedMap(table, "LayerDefinition"),
+      resources: namedMap(child(root, "Resources"), "Resource"),
+      plan: { root: planRoot, kind, originals, owners, unitPlans } };
+  }
+  async function openFile(file) {
+    if (!file) return;
+    const loadId = ++state.loadId;
+    state.renderGeneration++;
+    setRenderBusy(false);
+    status(message("loading", file.name));
+    const progress = $("load-progress");
+    progress.hidden = false;
+    progress.removeAttribute("value");
+    const checkpoint = async (phase, completed, total) => {
+      if (loadId !== state.loadId) throw new DOMException("Superseded file load.", "AbortError");
+      progress.max = Math.max(1, total);
+      progress.value = completed;
+      status(message("processing", file.name, message(phase), completed, total));
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (loadId !== state.loadId) throw new DOMException("Superseded file load.", "AbortError");
+    };
+    try {
+      const xml = await file.text();
+      if (loadId !== state.loadId) return;
+      const parsed = await parseXml(xml, checkpoint);
+      if (loadId !== state.loadId) return;
+      await checkpoint("registerViews", 0, 1);
+      Object.assign(state, { nodeOrder: null, package: null }, parsed);
+      updateGraphType();
+      state.rootResources = parsed.resources;
+      state.filename = file.name;
+      state.positions.clear();
+      state.history = []; state.historyIndex = -1; updateNavigation();
+      $("scope").replaceChildren(new Option(t("mainOperators"), "root"));
+      registerRegionViews();
+      $("architecture").disabled = !state.architectureKey;
+      $("collapse").checked = Array.from(state.regionMetadata.values()).some(entry =>
+        attr(entry.metadata, "repeatGroup") === "true" && attr(entry.metadata, "defaultCollapsed") !== "false");
+      $("states").checked = false;
+      $("search").value = "";
+      $("scope").value = state.architectureKey &&
+        attr(state.views.get(state.architectureKey).metadata, "defaultView") !== "computation"
+        ? state.architectureKey : "root";
+      $("scope").disabled = false; $("home").disabled = false;
+      $("layout-priority").disabled = false;
+      await checkpoint("renderView", 0, 1);
+      if (!render()) throw state.drawError;
+      state.history = [captureView()]; state.historyIndex = 0; updateNavigation();
+    } catch (error) {
+      if (loadId === state.loadId) {
+        state.root = null; state.plan = null;
+        updateGraphType();
+        state.nodes = []; state.edges = [];
+        state.selected = null; state.selectedEdge = null;
+        state.history = []; state.historyIndex = -1; updateNavigation();
+        $("nodes").replaceChildren(); $("edges").replaceChildren();
+        const unopened = new Option(t("unopened"), "");
+        unopened.dataset.i18n = "unopened";
+        $("scope").replaceChildren(unopened);
+        for (const id of ["scope", "home", "architecture", "layout-priority", "collapse", "states", "fit", "readable", "plus", "minus", "next"])
+          $(id).disabled = true;
+        $("weights").disabled = false;
+        $("empty").style.display = "flex";
+        state.emptyMessage = "fileFailed";
+        $("empty").firstElementChild.textContent = t("fileFailed");
+        $("details").replaceChildren();
+        status(message("openFailed", errorMessage(error)), true);
+      }
+    } finally {
+      if (loadId === state.loadId) {
+        progress.hidden = true;
+        $("file").value = "";
+      }
+    }
+  }
+  function registerRegionViews() {
+    state.views = new Map(); state.contexts = new Map(); state.regionMetadata = new Map();
+    state.architectureKey = "";
+    for (const [id, scope] of [["root", state.root], ...state.definitions]) {
+      const resources = id === "root" ? new Map(state.rootResources) : namedMap(child(scope, "LocalResources"), "Resource");
+      for (const [portId, port] of namedMap(child(scope, "Ports"), "Port")) {
+        if (resources.has(portId)) throw new ViewerError("portCollision", id, portId);
+        resources.set(portId, port);
+      }
+      const context = { id, scope, resources, nodes: [], regions: [], elements: new Map(), nodeMetadata: new Map() };
+      state.contexts.set(id, context);
+      function addElement(element) {
+        const elementId = attr(element, "id");
+        if (!elementId || context.elements.has(elementId)) throw new ViewerError("elementId", id, elementId);
+        context.elements.set(elementId, element);
+      }
+      function visit(element, path, names) {
+        if (path.length > 64) throw new ViewerError("regionDepth", id);
+        addElement(element);
+        if (element.localName !== "Region") {
+          const definition = attr(element, "definition");
+          if (element.localName === "Call" && !state.definitions.has(definition) && !state.package)
+            throw new ViewerError("missingDefinition", attr(element, "id"), definition);
+          const item = { element, id: attr(element, "id"), definition, path: names.join(" / "), bindings: bindings(element) };
+          for (const binding of item.bindings) {
+            if (!resources.has(binding.resource)) throw new ViewerError("missingResource", id, item.id, binding.resource);
+            if (!["Read", "Write", "ReadWrite"].includes(binding.access))
+              throw new ViewerError("invalidAccess", item.id, binding.access);
+          }
+          context.nodes.push(item); context.nodeMetadata.set(element, item);
+          return [item];
+        }
+        const metadataElements = children(element, "Architecture");
+        if (metadataElements.length > 1) throw new ViewerError("duplicateMetadata", id, attr(element, "id"));
+        const metadata = metadataElements[0];
+        if (metadata) {
+          if (attr(metadata, "step") && attr(metadata, "step") !== "token")
+            throw new ViewerError("invalidStep", id, attr(element, "id"));
+          for (const name of ["defaultCollapsed", "repeatGroup"])
+            if (attr(metadata, name) && !["true", "false"].includes(attr(metadata, name)))
+              throw new ViewerError("invalidBoolean", attr(element, "id"), name);
+          if (attr(metadata, "defaultView") && !["architecture", "computation"].includes(attr(metadata, "defaultView")))
+            throw new ViewerError("invalidDefaultView", attr(element, "id"));
+          for (const tag of ["Description", "Formula", "Ports"])
+            if (children(metadata, tag).length > 1) throw new ViewerError("duplicateMetadataChild", tag);
+          for (const item of metadata.children)
+            if (!["Description", "Formula", "Ports"].includes(item.localName))
+              throw new ViewerError("unknownMetadata", item.localName);
+          const ports = child(metadata, "Ports"), seenPorts = new Set();
+          if (ports) for (const port of ports.children) {
+            const resource = attr(port, "resource"), direction = attr(port, "direction");
+            const key = `${resource}:${direction}`;
+            if (port.localName !== "Port" || !resources.has(resource) || !["in", "out"].includes(direction) || seenPorts.has(key))
+              throw new ViewerError("invalidPort", attr(element, "id"), key);
+            seenPorts.add(key);
+          }
+        }
+        const regionPath = [...path, attr(element, "id")], regionNames = [...names, attr(element, "name") || attr(element, "id")];
+        const key = `@region:${encodeURIComponent(id)}:${regionPath.map(encodeURIComponent).join("/")}`;
+        const entry = { type: "architecture", context, region: element, metadata, path: regionPath,
+          key, operatorKey: `@operators:${encodeURIComponent(id)}:${regionPath.map(encodeURIComponent).join("/")}`, nodes: [] };
+        state.regionMetadata.set(element, entry);
+        context.regions.push(entry);
+        for (const item of element.children) {
+          if (["Region", "Node", "Call"].includes(item.localName))
+            entry.nodes.push(...visit(item, regionPath, regionNames));
+          else if (!["Attributes", "Architecture", "DependsOn"].includes(item.localName))
+            throw new ViewerError("unknownRegionChild", attr(element, "id"), item.localName);
+        }
+        return entry.nodes;
+      }
+      for (const region of children(scope, "Region")) visit(region, [], []);
+      const flat = child(scope, "Nodes");
+      if (flat) for (const node of flat.children) {
+        if (!["Node", "Call"].includes(node.localName)) throw new ViewerError("unknownNodeChild", node.localName);
+        visit(node, [], []);
+      }
+      // Display grouping must not reorder accesses to reused resources or dependencies.
+      if (state.nodeOrder) {
+        const compare = (first, second) =>
+          state.nodeOrder.get(first.element) - state.nodeOrder.get(second.element);
+        context.nodes.sort(compare);
+        for (const entry of context.regions) entry.nodes.sort(compare);
+      }
+      const hasArchitecture = context.regions.some(entry => entry.metadata || attr(entry.region, "type") === "architecture");
+      context.architecture = hasArchitecture;
+      const main = context.regions[0];
+      if (hasArchitecture && main) {
+        context.architectureKey = id === "root" ? "@architecture" : main.key;
+        if (id === "root") {
+          state.architectureKey = "@architecture"; state.views.set("@architecture", main);
+          $("scope").add(new Option(t("mainArchitecture"), "@architecture"));
+        }
+        for (const entry of context.regions) {
+          state.views.set(entry.key, entry);
+          state.views.set(entry.operatorKey, { ...entry, type: "operators" });
+          const label = `${id === "root" ? t("home") : id} · ${entry.path.join(" / ")} · ${attr(entry.region, "name")}`;
+          if (entry !== main || id !== "root") $("scope").add(new Option(label, entry.key));
+          $("scope").add(new Option(t("allOperators", label), entry.operatorKey));
+        }
+      }
+      if (id !== "root") $("scope").add(new Option(t("allOperators", id), id));
+      for (const entry of context.regions) {
+        const ports = child(entry.metadata, "Ports");
+        if (ports) for (const port of ports.children) {
+          const direction = attr(port, "direction"), resource = attr(port, "resource");
+          if (!entry.nodes.some(node => node.bindings.some(binding => binding.resource === resource &&
+              (direction === "in" ? binding.access !== "Write" : binding.access !== "Read"))))
+            throw new ViewerError("portBindingMismatch", attr(entry.region, "id"), resource);
+        }
+      }
+    }
+  }
+  function captureView() {
+    return { scope: state.viewScope, weights: $("weights").checked, collapse: $("collapse").checked,
+      states: $("states").checked, layoutPriority: state.layoutPriority,
+      search: $("search").value, matchIndex: state.matchIndex,
+      scale: state.scale, x: state.x, y: state.y, selected: state.selected?.key,
+      selectedEdge: state.selectedEdge ? {
+        from: state.selectedEdge.from.key, to: state.selectedEdge.to.key, role: state.selectedEdge.role,
+        resource: state.selectedEdge.bindings[0].resource, port: state.selectedEdge.bindings[0].port
+      } : null, detailsScroll: $("details").scrollTop };
+  }
+  function updateNavigation() {
+    $("back").disabled = state.historyIndex <= 0;
+    $("forward").disabled = state.historyIndex < 0 || state.historyIndex >= state.history.length - 1;
+    $("history").textContent = `${state.historyIndex + 1} / ${state.history.length}`;
+  }
+  function restoreView(view) {
+    $("scope").value = view.scope;
+    $("layout-priority").value = view.layoutPriority;
+    for (const id of ["weights", "collapse", "states"]) $(id).checked = view[id];
+    $("search").value = view.search;
+    if (!render()) return false;
+    state.scale = view.scale; state.x = view.x; state.y = view.y; state.matchIndex = view.matchIndex;
+    transform();
+    if (view.selected) {
+      const node = state.nodes.find(item => item.key === view.selected);
+      if (!node) { status(message("missingHistoryNode"), true); return false; }
+      select(node);
+    } else if (view.selectedEdge) {
+      const edge = state.edges.find(item => item.from.key === view.selectedEdge.from &&
+        item.to.key === view.selectedEdge.to && item.role === view.selectedEdge.role &&
+        item.bindings[0].resource === view.selectedEdge.resource && item.bindings[0].port === view.selectedEdge.port);
+      if (!edge) { status(message("missingHistoryEdge"), true); return false; }
+      selectEdge(edge);
+    }
+    $("details").scrollTop = view.detailsScroll;
+    return true;
+  }
+  async function navigate(scope, changes = {}, afterRender = null) {
+    if (!state.root || state.renderBusy) return;
+    const current = captureView();
+    if (current.scope === scope && Object.entries(changes).every(([id, value]) => $(id).checked === value)) return;
+    if (!Array.from($("scope").options).some(option => option.value === scope)) {
+      status(message("missingView", scope), true); return;
+    }
+    $("scope").value = scope;
+    for (const [id, value] of Object.entries(changes)) $(id).checked = value;
+    const target = state.views.get(scope) || state.contexts.get(scope);
+    const generation = ++state.renderGeneration;
+    const rendered = target?.nodes.length > 500
+      ? await renderProgressively(generation) : render();
+    if (generation !== state.renderGeneration) return;
+    if (!rendered) {
+      const failure = state.statusMessage;
+      restoreView(current); status(failure, true); return;
+    }
+    if (afterRender) afterRender();
+    if (state.historyIndex >= 0) state.history[state.historyIndex] = current;
+    state.history.splice(state.historyIndex + 1);
+    state.history.push(captureView()); state.historyIndex = state.history.length - 1;
+    updateNavigation();
+  }
+  function travel(direction) {
+    if (state.renderBusy) return;
+    const target = state.historyIndex + direction;
+    if (target < 0 || target >= state.history.length) return;
+    const current = captureView();
+    if (!restoreView(state.history[target])) {
+      const failure = state.statusMessage;
+      restoreView(current); status(failure, true); return;
+    }
+    state.history[state.historyIndex] = current;
+    state.historyIndex = target; updateNavigation();
+  }
+  function bindings(element) {
+    const container = child(element, "Bindings");
+    return container ? children(container, "Binding").map(binding => ({
+      port: attr(binding, "port"), resource: attr(binding, "resource"), access: attr(binding, "access"),
+      targetKind: attr(binding, "targetKind"), target: attr(binding, "target"),
+      targetProperty: attr(binding, "targetProperty"),
+    })) : [];
+  }
+  function buildGraph() {
+    const view = state.views.get($("scope").value);
+    const context = view?.context || state.contexts.get($("scope").value);
+    if (!context) throw new ViewerError("missingScope");
+    const architectureView = view?.type === "architecture";
+    const logicalPriority = $("layout-priority").value === "logical";
+    const selectedNodes = view ? view.nodes : context.nodes;
+    const selected = new Set(selectedNodes);
+    const executionPositions = new Map(context.nodes.map((item, index) => [item, index]));
+    const resources = context.resources, visible = [], owners = new Map();
+    const primitive = item => {
+      const target = item.definition && state.contexts.get(item.definition);
+      const unitKind = attr(item.element, "unitKind"), barrier = attr(item.element, "operation") === "Barrier";
+      const node = { ...item, key: `node:${item.id}`, metadata: child(item.element, "Architecture"),
+        label: unitKind ? t("unitLabel", unitKind, attr(item.element, "steps")) : barrier
+          ? t("barrierLabel", attr(item.element, "resources").split(/\s+/).filter(Boolean).length)
+          : attr(state.package?.originals.get(item.element), "target") || item.definition || attr(item.element, "operation"),
+        displayName: unitKind ? `${item.id} · ${unitKind}` : target?.architecture ? `${attr(target.regions[0].region, "name")}${item.id.startsWith("layer.") ? ` ${item.id.slice(6)}` : ""}` : "",
+        unitKind, kernel: unitKind === "Kernel", barrier,
+        drillTarget: target?.architectureKey || (target ? item.definition : ""), external: false };
+      if (target?.architectureKey) node.operatorTarget = item.definition;
+      visible.push(node); owners.set(item, node);
+    };
+    function show(element) {
+      if (element.localName !== "Region") { primitive(context.nodeMetadata.get(element)); return; }
+      const entry = state.regionMetadata.get(element), metadata = entry.metadata;
+      if (!entry.nodes.length) return;
+      if (attr(metadata, "repeatGroup") === "true" ? !$("collapse").checked : attr(metadata, "defaultCollapsed") === "false") {
+        for (const item of element.children) if (["Region", "Node", "Call"].includes(item.localName)) show(item);
+        return;
+      }
+      const hasChildren = children(element, "Region").length > 0;
+      const node = { key: `region:${entry.key}`, id: attr(element, "id"), element, metadata,
+        displayName: `${attr(element, "name") || attr(element, "id")}${attr(metadata, "repeatGroup") === "true" ? ` × ${entry.nodes.length}` : ""}`,
+        label: attr(metadata, "role") || (hasChildren ? t("expandRegionHint") : t("expandOperatorsHint")),
+        drillTarget: hasChildren ? entry.key : entry.operatorKey, operatorTarget: entry.operatorKey,
+        bindings: entry.nodes.flatMap(item => item.bindings), nodeCount: entry.nodes.length,
+        external: false, region: true };
+      visible.push(node);
+      for (const item of entry.nodes) owners.set(item, node);
+    }
+    if (architectureView) {
+      for (const item of view.region.children) if (["Region", "Node", "Call"].includes(item.localName)) show(item);
+    } else for (const item of selectedNodes) primitive(item);
+    const inputs = new Map(), outputs = new Map(), edges = [], edgeMap = new Map();
+    const backingOf = resource => attr(resources.get(resource), "viewOf") || resource;
+    const kindOf = resource => attr(resources.get(backingOf(resource)), "kind") || attr(resources.get(backingOf(resource)), "resourceKind") || "Port";
+    const portName = (resource, direction) => {
+      const port = children(child(view?.metadata, "Ports"), "Port").find(item =>
+        attr(item, "resource") === resource && attr(item, "direction") === direction);
+      return attr(port, "name") || attr(resources.get(resource), "name") || resource;
+    };
+    function boundary(resource, direction, temporal = false) {
+      const kind = kindOf(resource);
+      if (!$("weights").checked && /^(Weight|Constant)$/i.test(kind)) return null;
+      if (!state.package && architectureView && kind === "SessionState" && !temporal) return null;
+      const map = direction === "in" ? inputs : outputs;
+      if (!map.has(resource)) {
+        const node = { key: `${direction}:${resource}`, id: resource, element: resources.get(resource), kind,
+          displayName: portName(resource, direction),
+          label: temporal ? t("stateBoundary", direction === "out" ? t("output") : t("input")) : direction === "out" ? t("output") : kind,
+          bindings: [], external: true };
+        map.set(resource, node); visible.push(node);
+      }
+      return map.get(resource);
+    }
+    function connect(from, to, binding, temporal = false) {
+      if (!from || !to || !temporal && from === to) return;
+      const role = temporal ? "state" : binding.access === "Order" ? "" :
+        attr(to.metadata, "role") === "residual-add" ? "residual" : "";
+      const key = JSON.stringify([from.key, to.key, role, binding.resource, binding.port, binding.access]);
+      let edge = edgeMap.get(key);
+      if (!edge) {
+        edge = { from, to, bindings: [], role, temporal };
+        edgeMap.set(key, edge); edges.push(edge);
+      }
+      if (!edge.bindings.some(item => item.resource === binding.resource && item.port === binding.port && item.access === binding.access))
+        edge.bindings.push(binding);
+    }
+    function readsBeforeWrite(item, binding, depth = 0) {
+      if (state.package) return binding.access !== "Write";
+      if (binding.access !== "ReadWrite" || !item.definition) return binding.access !== "Write";
+      if (depth >= 64) throw new ViewerError("callDepth");
+      const target = state.contexts.get(item.definition);
+      // A ReadWrite call port may be initialized by its callee before any read.
+      for (const node of target.nodes) {
+        const first = node.bindings.find(candidate => candidate.resource === binding.port);
+        if (first) return readsBeforeWrite(node, first, depth + 1);
+      }
+      throw new ViewerError("unusedCallPort", item.id, binding.port);
+    }
+    const writers = new Map(), firstReaders = new Map(), lastWriters = new Map();
+    for (const item of context.nodes) {
+      for (const binding of item.bindings) {
+        if (readsBeforeWrite(item, binding)) {
+          const writer = writers.get(backingOf(binding.resource)) ||
+            (state.package && binding.targetKind === "Call"
+              ? context.nodeMetadata.get(context.elements.get(binding.target)) : null);
+          if (!writer && !firstReaders.has(binding.resource)) firstReaders.set(binding.resource, item);
+          if (selected.has(item)) connect(owners.get(writer) || boundary(binding.resource, "in"), owners.get(item),
+            { ...binding, sourceNode: writer?.id || "", targetNode: item.id });
+          else if (writer && selected.has(writer)) connect(owners.get(writer), boundary(binding.resource, "out"),
+            { ...binding, sourceNode: writer.id, targetNode: item.id });
+        }
+      }
+      for (const binding of item.bindings) if (binding.access !== "Read") {
+        writers.set(backingOf(binding.resource), item); lastWriters.set(binding.resource, item);
+      }
+    }
+    function executionDependency(fromElement, toElement, id) {
+      const sourceItems = fromElement.localName === "Region" ? state.regionMetadata.get(fromElement).nodes : [context.nodeMetadata.get(fromElement)];
+      const targetItems = toElement.localName === "Region" ? state.regionMetadata.get(toElement).nodes : [context.nodeMetadata.get(toElement)];
+      const source = sourceItems[sourceItems.length - 1], target = targetItems[0];
+      if (!source || !target || source === target) throw new ViewerError("invalidDependency", id);
+      if (!state.package && executionPositions.get(source) >= executionPositions.get(target)) throw new ViewerError("backwardDependency", id);
+      if (!logicalPriority && selected.has(source) && selected.has(target))
+        connect(owners.get(source), owners.get(target), { resource: id, port: t("orderDependency"), access: "Order" });
+    }
+    for (const element of context.elements.values()) {
+      for (const ref of children(child(element, "DependsOn"), "ElementRef")) {
+        const from = context.elements.get(attr(ref, "id"));
+        if (!from && state.package) continue;
+        if (!from) throw new ViewerError("missingDependency", attr(ref, "id"));
+        executionDependency(from, element, attr(ref, "id"));
+      }
+      for (const ref of children(child(element, "Dependencies"), "Dependency")) {
+        const from = context.elements.get(attr(ref, "id"));
+        if (!from) throw new ViewerError("missingDependency", attr(ref, "id"));
+        executionDependency(from, element, attr(ref, "id"));
+      }
+    }
+    const outputIds = context.id === "root"
+      ? children(child(context.scope, "Outputs"), "ResourceRef").map(ref => attr(ref, "id"))
+      : children(child(context.scope, "Ports"), "Port").filter(port => attr(port, "access") !== "Read").map(port => attr(port, "id"));
+    for (const resource of outputIds) {
+      if (!resources.has(resource)) throw new ViewerError("missingOutput", resource);
+      const writer = writers.get(resource);
+      if (writer && selected.has(writer)) connect(owners.get(writer), boundary(resource, "out"),
+        { resource, port: "output", access: "Read", sourceNode: writer.id, targetNode: "" });
+      else if (!view) connect(boundary(resource, "in"), boundary(resource, "out"), { resource, port: "output", access: "Read" });
+    }
+    if (state.package) {
+      const graphId = context.id === "root" ? state.package.main : context.id.slice("@graph:".length);
+      const graph = state.package.graphs.get(graphId);
+      const endpoint = (id, action) => {
+        if (id === graphId) return owners.get(context.nodes.find(item => item.id === action));
+        const key = `graph:${id}/${action}`;
+        let node = visible.find(item => item.key === key);
+        if (!node) {
+          node = { key, id: `${id}/${action}`, displayName: `${id}/${action}`, label: "Then",
+            element: graph, bindings: [], external: true,
+            drillTarget: id === state.package.main ? "root" : `@graph:${id}` };
+          visible.push(node);
+        }
+        return node;
+      };
+      if (!logicalPriority) for (const flow of children(child(graph, "GraphFlow"), "Then")) {
+        const fromGraph = attr(flow, "fromGraph") || graphId, toGraph = attr(flow, "toGraph") || graphId;
+        if (fromGraph === graphId && toGraph === graphId) continue;
+        connect(endpoint(fromGraph, attr(flow, "from")), endpoint(toGraph, attr(flow, "to")),
+          { resource: `${fromGraph}/${attr(flow, "from")} → ${toGraph}/${attr(flow, "to")}`, port: "Then", access: "Order" });
+      }
+      const usedResources = new Set(context.nodes.flatMap(item => item.bindings.map(binding => binding.resource)));
+      for (const [id, resource] of resources)
+        if (!usedResources.has(id) &&
+            !inputs.has(id) && !outputs.has(id))
+          boundary(id, ["Out", "InOut"].includes(attr(resource, "graphIO")) ? "out" : "in");
+    }
+    const temporalEnabled = architectureView && context.regions.some(entry => attr(entry.metadata, "step") === "token");
+    if (temporalEnabled && $("states").checked) {
+      for (const [resource, reader] of firstReaders) {
+        const writer = lastWriters.get(resource);
+        if (!(state.package ? attr(resources.get(resource), "isState") === "true" : kindOf(resource) === "SessionState") ||
+            !writer || !selected.has(reader) && !selected.has(writer)) continue;
+        connect(owners.get(writer) || boundary(resource, "in", true), owners.get(reader) || boundary(resource, "out", true),
+          { resource, port: `${writer.id} → ${reader.id}`,
+          access: "State(t) → State(t+1)" }, true);
+      }
+    }
+    const graph = layoutGraph(visible, edges, resources, view?.region || context.scope,
+      [...inputs.values()], architectureView, logicalPriority);
+    graph.layoutPriority = logicalPriority ? "logical" : "execution";
+    graph.contextId = context.id;
+    graph.hasGroups = architectureView && children(view.region, "Region").some(region =>
+      Array.from(region.getElementsByTagName("Architecture")).some(metadata => attr(metadata, "repeatGroup") === "true"));
+    graph.hasStates = temporalEnabled;
+    return graph;
+  }
+
+  function layoutGraph(all, edges, resources, scope, externals = [], architectureView = false, logicalPriority = false) {
+    preparePorts(all, edges, resources);
+    const pending = new Map(all.map(node => [node, 0]));
+    const outgoing = new Map(all.map(node => [node, []]));
+    for (const node of all) node.rank = 0;
+    for (const edge of edges) {
+      if (edge.temporal) continue;
+      pending.set(edge.to, pending.get(edge.to) + 1);
+      outgoing.get(edge.from).push(edge.to);
+    }
+    const queue = all.filter(node => pending.get(node) === 0);
+    for (let index = 0; index < queue.length; index++) {
+      const from = queue[index];
+      for (const to of outgoing.get(from)) {
+        to.rank = Math.max(to.rank, from.rank + 1);
+        pending.set(to, pending.get(to) - 1);
+        if (pending.get(to) === 0) queue.push(to);
+      }
+    }
+    if (queue.length !== all.length) {
+      if (!state.package && (!architectureView || !all.some(node => node.region && attr(node.element, "path"))))
+        throw new ViewerError("cycle");
+      rankArchitectureGroups(all, outgoing);
+    }
+    for (const node of externals) {
+      const targets = outgoing.get(node);
+      if (targets.length) node.rank = Math.max(0, Math.min(...targets.map(to => to.rank - 1)));
+    }
+    const levels = new Map();
+    for (const node of all) {
+      const level = levels.get(node.rank) || [];
+      node.x = level.length ? level[level.length - 1].x + level[level.length - 1].width + 96 : 30;
+      node.y = node.rank * 240 + 30;
+      level.push(node); levels.set(node.rank, level);
+    }
+    if (logicalPriority) arrangeLogicalRows(levels, outgoing);
+    return { nodes: all, edges, resources, scope, architectureView,
+      width: Math.max(300, ...all.map(node => node.x + node.width + 30)),
+      height: Math.max(160, ...all.map(node => node.y + node.height + 30)) };
+  }
+  function arrangeLogicalRows(levels, outgoing) {
+    const incoming = new Map(Array.from(outgoing.keys(), node => [node, []]));
+    for (const [from, targets] of outgoing)
+      for (const to of targets) incoming.get(to).push(from);
+    const ranks = Array.from(levels.keys()).sort((first, second) => first - second);
+    function arrange(order, neighbors) {
+      for (const rank of order) {
+        const row = levels.get(rank);
+        const centers = new Map(row.map(node => {
+          const connected = neighbors.get(node).filter(other => other.rank !== rank);
+          const center = connected.length
+            ? connected.reduce((sum, other) => sum + other.x + other.width / 2, 0) / connected.length
+            : node.x + node.width / 2;
+          return [node, center];
+        }));
+        row.sort((first, second) => centers.get(first) - centers.get(second));
+        const width = row.reduce((sum, node) => sum + node.width, 0) + (row.length - 1) * 96;
+        let x = Math.max(30, Array.from(centers.values()).reduce((sum, center) => sum + center, 0) /
+          row.length - width / 2);
+        for (const node of row) {
+          node.x = x;
+          x += node.width + 96;
+        }
+      }
+    }
+    for (let pass = 0; pass < 4; pass++) {
+      arrange(ranks, incoming);
+      arrange([...ranks].reverse(), outgoing);
+    }
+  }
+  function rankArchitectureGroups(nodes, outgoing) {
+    // Interleaved architecture groups can form display cycles over an acyclic execution graph.
+    const incoming = new Map(nodes.map(node => [node, []]));
+    for (const [from, targets] of outgoing)
+      for (const to of targets) incoming.get(to).push(from);
+    const visited = new Set(), finished = [];
+    for (const node of nodes) {
+      if (visited.has(node)) continue;
+      visited.add(node);
+      const stack = [{ node, index: 0 }];
+      while (stack.length) {
+        const frame = stack[stack.length - 1], targets = outgoing.get(frame.node);
+        if (frame.index < targets.length) {
+          const next = targets[frame.index++];
+          if (!visited.has(next)) {
+            visited.add(next);
+            stack.push({ node: next, index: 0 });
+          }
+        } else {
+          finished.push(frame.node);
+          stack.pop();
+        }
+      }
+    }
+    const owners = new Map(), groups = [];
+    for (const node of finished.reverse()) {
+      if (owners.has(node)) continue;
+      const group = { nodes: [], targets: new Set(), pending: 0, rank: 0 };
+      groups.push(group);
+      owners.set(node, group);
+      const stack = [node];
+      while (stack.length) {
+        const current = stack.pop();
+        group.nodes.push(current);
+        for (const next of incoming.get(current)) if (!owners.has(next)) {
+          owners.set(next, group);
+          stack.push(next);
+        }
+      }
+    }
+    for (const [from, targets] of outgoing)
+      for (const to of targets) {
+        const source = owners.get(from), target = owners.get(to);
+        if (source !== target && !source.targets.has(target)) {
+          source.targets.add(target);
+          target.pending++;
+        }
+      }
+    const queue = groups.filter(group => group.pending === 0);
+    for (let index = 0; index < queue.length; index++)
+      for (const target of queue[index].targets) {
+        target.rank = Math.max(target.rank, queue[index].rank + 1);
+        if (--target.pending === 0) queue.push(target);
+      }
+    for (const group of groups)
+      for (const node of group.nodes) node.rank = group.rank;
+  }
+  function preparePorts(nodes, edges, resources) {
+    for (const node of nodes) node.ports = [];
+    function port(node, direction, resource, name) {
+      const key = JSON.stringify([direction, resource, name]);
+      let item = node.ports.find(candidate => candidate.key === key);
+      if (!item) {
+        const metadata = children(child(node.metadata, "Ports"), "Port").find(candidate =>
+          attr(candidate, "resource") === resource && attr(candidate, "direction") === direction);
+        const source = resources.get(resource);
+        const kind = attr(source, "kind") || attr(source, "resourceKind");
+        const hiddenSource = direction === "in" && !$("weights").checked &&
+          /^(Weight|Constant)$/i.test(kind);
+        item = { key, direction, resource, name: attr(metadata, "name") || (node.region ? resource : name),
+          sourceName: attr(source, "name") || resource,
+          hiddenSource: hiddenSource ? /^Weight$/i.test(kind) ? "hiddenWeight" : "hiddenConstant" : null };
+        node.ports.push(item);
+      }
+      return item;
+    }
+    for (const node of nodes.filter(node => !node.region && !node.external)) {
+      for (const binding of node.bindings) {
+        if (binding.access !== "Write") port(node, "in", binding.resource, binding.port);
+        if (binding.access !== "Read") port(node, "out", binding.resource, binding.port);
+      }
+    }
+    for (const edge of edges) {
+      const binding = edge.bindings[0];
+      const order = binding.access === "Order";
+      const writer = [...edge.from.bindings].reverse().find(candidate =>
+        candidate.resource === binding.resource && candidate.access !== "Read");
+      const reader = edge.to.bindings.find(candidate =>
+        candidate.resource === binding.resource && candidate.access !== "Write" &&
+        (candidate.port === binding.port || edge.temporal));
+      edge.outputPort = port(edge.from, "out", binding.resource,
+        order ? t("executionOrder") : writer?.port || (edge.from.external ? "output" : binding.resource));
+      edge.inputPort = port(edge.to, "in", binding.resource,
+        order ? t("executionOrder") : reader?.port || (edge.to.external ? "input" : binding.port));
+    }
+    for (const node of nodes) {
+      const inputs = node.ports.filter(port => port.direction === "in");
+      const outputs = node.ports.filter(port => port.direction === "out");
+      node.width = Math.max(220, Math.max(inputs.length, outputs.length) * 88 + 24);
+      node.height = 100;
+      for (const ports of [inputs, outputs]) {
+        ports.forEach((port, index) => {
+          port.x = 12 + (index + .5) * (node.width - 24) / ports.length;
+          port.y = port.direction === "in" ? 0 : node.height;
+        });
+      }
+    }
+  }
+    function updateBounds() {
+      state.left = Math.min(0, ...state.nodes.map(node => node.x), ...state.edges.flatMap(edge => edge.points.map(point => point.x)));
+      state.top = Math.min(0, ...state.nodes.map(node => node.y), ...state.edges.flatMap(edge => edge.points.map(point => point.y)));
+      const right = Math.max(300, ...state.nodes.map(node => node.x + node.width + 30), ...state.edges.flatMap(edge => edge.points.map(point => point.x + 24)));
+      const bottom = Math.max(160, ...state.nodes.map(node => node.y + node.height + 30), ...state.edges.flatMap(edge => edge.points.map(point => point.y + 24)));
+      state.width = right - state.left; state.height = bottom - state.top;
+    }
+    function routeEdges() {
+      for (const step of routeEdgeSteps()) { /* Synchronous updates for small views and dragging. */ }
+    }
+    function* routeEdgeSteps() {
+      const boxes = state.nodes.map(node => ({ left: node.x - 6, right: node.x + node.width + 6, top: node.y - 12, bottom: node.y + node.height + 12 }));
+      const blocked = (a, b) => boxes.some(box => a.x === b.x
+        ? a.x > box.left && a.x < box.right && Math.max(a.y, b.y) > box.top && Math.min(a.y, b.y) < box.bottom
+        : a.y > box.top && a.y < box.bottom && Math.max(a.x, b.x) > box.left && Math.min(a.x, b.x) < box.right);
+      const clear = points => points.slice(1).every((point, index) => !blocked(points[index], point));
+      const left = Math.min(...boxes.map(box => box.left)) - 24;
+      const right = Math.max(...boxes.map(box => box.right)) + 24;
+      const lanes = [];
+      const escapePorts = new Map();
+      for (const edge of state.edges) {
+        for (const [node, direction] of [[edge.from, "out"], [edge.to, "in"]]) {
+          const escapeKey = node.y + direction;
+          const escapeList = escapePorts.get(escapeKey) || [];
+          escapeList.push(edge); escapePorts.set(escapeKey, escapeList);
+        }
+      }
+      const escapeOffset = (node, edge, direction) => {
+        const list = escapePorts.get(node.y + direction);
+        return 16 + 6 * (list.indexOf(edge) + 1) / (list.length + 1);
+      };
+      let routed = 0;
+      for (const edge of state.edges) {
+        const from = edge.from, to = edge.to;
+        const forward = to.y >= from.y + from.height + 26 && from !== to;
+        const start = { x: from.x + edge.outputPort.x, y: from.y + from.height + 9 };
+        const end = { x: to.x + edge.inputPort.x, y: to.y - 9 };
+        const a = { x: start.x, y: start.y + escapeOffset(from, edge, "out") };
+        const b = { x: end.x, y: end.y - escapeOffset(to, edge, "in") };
+        const mid = (a.y + b.y) / 2;
+        const direct = [a, { x: a.x, y: mid }, { x: b.x, y: mid }, b];
+        let interior = forward && to.rank <= from.rank + 1 && clear(direct) ? direct : null;
+        if (!interior) {
+          const low = Math.min(a.y, b.y), high = Math.max(a.y, b.y);
+          let lane = lanes.findIndex(intervals => intervals.every(([lo, hi]) => high + 16 < lo || low > hi + 16));
+          if (lane < 0) { lane = lanes.length; lanes.push([]); }
+          lanes[lane].push([low, high]);
+          const candidates = [right + lane * 18, left - lane * 18].map(x =>
+            [a, { x, y: a.y }, { x, y: b.y }, b]);
+          interior = candidates.find(clear) || findRoute(a, b, boxes, blocked);
+        }
+        // Short terminal segments connect to the actual source and target ports.
+        edge.points = [start, ...interior, end];
+        const d = edge.points.map((point, index) => `${index ? "L" : "M"}${point.x},${point.y}`).join(" ");
+        edge.dom.setAttribute("d", d); edge.hit.setAttribute("d", d);
+        if (++routed % 64 === 0)
+          yield { phase: "routeEdges", completed: routed, total: state.edges.length };
+      }
+      updateBounds();
+    }
+    function findRoute(start, end, boxes, blocked) {
+      const xs = [...new Set([start.x, end.x, ...boxes.flatMap(box => [box.left - 10, box.right + 10])])].sort((a, b) => a - b);
+      const ys = [...new Set([start.y, end.y, ...boxes.flatMap(box => [box.top - 10, box.bottom + 10])])].sort((a, b) => a - b);
+      const key = (x, y) => y * xs.length + x;
+      const target = key(xs.indexOf(end.x), ys.indexOf(end.y));
+      const first = key(xs.indexOf(start.x), ys.indexOf(start.y));
+      const costs = new Map([[first, 0]]), previous = new Map(), heap = [];
+      function push(id, cost) {
+        const x = id % xs.length, y = Math.floor(id / xs.length);
+        const item = { id, cost, score: cost + Math.abs(xs[x] - end.x) + Math.abs(ys[y] - end.y) };
+        heap.push(item);
+        let index = heap.length - 1;
+        while (index > 0) {
+          const parent = (index - 1) >> 1;
+          if (heap[parent].score <= item.score) break;
+          heap[index] = heap[parent]; index = parent;
+        }
+        heap[index] = item;
+      }
+      function pop() {
+        const first = heap[0], last = heap.pop();
+        if (heap.length) {
+          let index = 0;
+          while (index * 2 + 1 < heap.length) {
+            let child = index * 2 + 1;
+            if (child + 1 < heap.length && heap[child + 1].score < heap[child].score) child++;
+            if (last.score <= heap[child].score) break;
+            heap[index] = heap[child]; index = child;
+          }
+          heap[index] = last;
+        }
+        return first;
+      }
+      push(first, 0);
+      while (heap.length) {
+        const item = pop();
+        if (item.cost !== costs.get(item.id)) continue;
+        if (item.id === target) {
+          const points = [];
+          for (let id = target; id !== undefined; id = previous.get(id))
+            points.push({ x: xs[id % xs.length], y: ys[Math.floor(id / xs.length)] });
+          return points.reverse();
+        }
+        const x = item.id % xs.length, y = Math.floor(item.id / xs.length);
+        for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
+          if (nx < 0 || nx >= xs.length || ny < 0 || ny >= ys.length) continue;
+          const a = { x: xs[x], y: ys[y] }, b = { x: xs[nx], y: ys[ny] };
+          if (blocked(a, b)) continue;
+          const id = key(nx, ny), cost = item.cost + Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + 1;
+          if (cost >= (costs.get(id) ?? Infinity)) continue;
+          costs.set(id, cost); previous.set(id, item.id); push(id, cost);
+        }
+      }
+      throw new ViewerError("overlappingNodes");
+    }
+  function shorten(value, max = 29) { return value.length > max ? value.slice(0, max - 1) + "…" : value; }
+  function render() {
+    const steps = renderSteps();
+    let result;
+    do { result = steps.next(); } while (!result.done);
+    return result.value;
+  }
+  async function renderProgressively(generation) {
+    setRenderBusy(true);
+    const progress = $("load-progress");
+    progress.hidden = false;
+    try {
+      const steps = renderSteps();
+      let sliceStart = performance.now(), phase = "";
+      while (generation === state.renderGeneration) {
+        const result = steps.next();
+        if (result.done) return result.value;
+        if (result.value.phase !== phase || performance.now() - sliceStart >= 12) {
+          phase = result.value.phase;
+          progress.max = Math.max(1, result.value.total);
+          progress.value = result.value.completed;
+          status(message("switchingView", message(phase),
+            result.value.completed, result.value.total));
+          await new Promise(resolve => setTimeout(resolve, 0));
+          sliceStart = performance.now();
+        }
+      }
+      return false;
+    } finally {
+      if (generation === state.renderGeneration) {
+        progress.hidden = true;
+        setRenderBusy(false);
+      }
+    }
+  }
+  function* renderSteps() {
+    if (!state.root) return;
+    try {
+      yield { phase: "renderView", completed: 0, total: 1 };
+      const graph = buildGraph();
+      Object.assign(state, graph, { selected: null, selectedEdge: null, matchIndex: -1 });
+      state.layoutKey = JSON.stringify([$("scope").value, state.layoutPriority,
+        $("weights").checked, $("collapse").checked, $("states").checked]);
+      const positions = state.positions.get(state.layoutKey);
+      for (const node of state.nodes) {
+        const position = positions?.get(node.key);
+        if (position) { node.x = position.x; node.y = position.y; }
+      }
+      setRenderControlDisabled("collapse", !state.hasGroups);
+      setRenderControlDisabled("states", !state.hasStates);
+      setRenderControlDisabled("weights", false);
+      $("edges").replaceChildren(); $("nodes").replaceChildren();
+      const edgeFragment = document.createDocumentFragment();
+      const nodeFragment = document.createDocumentFragment();
+      let createdEdges = 0;
+      for (const edge of state.edges) {
+        const path = svgElement("path", { class: `edge ${edge.role || ""}`, "marker-end": "url(#arrow)" });
+        if (edge.bindings.every(binding => binding.access === "Order")) path.setAttribute("stroke-dasharray", "5 4");
+        const title = svgElement("title");
+        title.textContent = edge.bindings.map(b => `${b.resource} → ${b.port} (${b.access})`).join("\n");
+        const group = svgElement("g", { class: "edge-link", tabindex: "0", role: "button",
+          "aria-label": t("edgeLabel", edge.from.id, edge.to.id) });
+        const hit = svgElement("path", { class: "edge-hit" });
+        group.append(title, path, hit);
+        group.addEventListener("click", () => selectEdge(edge));
+        group.addEventListener("keydown", event => {
+          if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectEdge(edge); }
+        });
+        edge.dom = path; edge.hit = hit; edgeFragment.append(group);
+        if (++createdEdges % 64 === 0)
+          yield { phase: "createEdges", completed: createdEdges, total: state.edges.length };
+      }
+      let createdNodes = 0;
+      for (const node of state.nodes) {
+        const group = svgElement("g", { transform: `translate(${node.x},${node.y})`,
+          class: `node${node.external ? " external" : node.region ? " region" : node.definition ? " call" : ""}${node.kernel ? " kernel" : ""}${node.barrier ? " barrier" : ""}`,
+          tabindex: "0", role: "button", "aria-label": `${node.id}: ${node.label}` });
+        group.append(svgElement("rect", { width: node.width, height: node.height, rx: 9 }));
+        const name = svgElement("text", { x: 12, y: 41 });
+        name.textContent = shorten(node.displayName || node.id, 25); group.append(name);
+        const label = svgElement("text", { x: 12, y: 65, class: "subtitle" });
+        label.textContent = shorten(node.label, 28); group.append(label);
+        const title = svgElement("title"); title.textContent = `${node.id}\n${node.label}`;
+        group.append(title);
+        for (const port of node.ports) {
+          const sourceHelp = port.hiddenSource ? t("hiddenSourceHelp", port.sourceName, port.resource) : "";
+          const element = svgElement("g", { class: `port ${port.direction}${port.hiddenSource ? " hidden-source" : ""}`,
+            transform: `translate(${port.x},${port.y})`, "data-direction": port.direction,
+            "data-resource": port.resource, "aria-label": `${port.direction}: ${port.name} (${port.resource})${sourceHelp ? ". " + sourceHelp : ""}` });
+          element.append(svgElement("rect", { x: -38, y: -9, width: 76, height: 18, rx: 2 }));
+          const label = svgElement("text", { x: 0, y: 4 });
+          label.textContent = shorten(port.name, 11); element.append(label);
+          if (port.hiddenSource) {
+            const note = svgElement("text", { x: 0, y: 22, class: "source-note" });
+            note.textContent = t(port.hiddenSource); element.append(note);
+          }
+          const title = svgElement("title");
+          title.textContent = `${port.direction}: ${port.name}\n${port.resource}${sourceHelp ? "\n" + sourceHelp : ""}`;
+          element.append(title); group.append(element); port.dom = element;
+        }
+        group.addEventListener("click", event => { if (!suppressClick && event.detail <= 1) select(node); });
+        group.addEventListener("dblclick", () => { if (!suppressClick) enter(node); });
+        group.addEventListener("pointerdown", event => startNodeDrag(event, node));
+        group.addEventListener("keydown", event => {
+          if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(node); }
+        });
+        node.dom = group; nodeFragment.append(group);
+        if (++createdNodes % 64 === 0)
+          yield { phase: "createNodes", completed: createdNodes, total: state.nodes.length };
+      }
+      yield { phase: "routeEdges", completed: 0, total: state.edges.length };
+      yield* routeEdgeSteps();
+      $("edges").append(edgeFragment);
+      $("nodes").append(nodeFragment);
+      $("empty").style.display = state.nodes.length ? "none" : "flex";
+      state.emptyMessage = state.nodes.length ? null : "noNodes";
+      if (!state.nodes.length) $("empty").firstElementChild.textContent = t("noNodes");
+      for (const id of ["fit", "layout", "readable", "plus", "minus"])
+        setRenderControlDisabled(id, !state.nodes.length);
+      updateSearch(false); readable(false); overview();
+      const identity = child(state.root, "Identity");
+      status(message("graphStatus", `${state.filename} · ${graphType()}`, identity ? attr(identity, "name") : "Graph", $("scope").selectedOptions[0].textContent, state.nodes.filter(n => !n.external).length, state.architectureView ? t("modules") : t("executionNodes"), state.nodes.filter(n => n.external).length, state.edges.length));
+      if (state.package?.issues.length)
+        status(message("packageIssue", state.package.issues.join("\n")), true);
+      state.viewScope = $("scope").value;
+      return true;
+    } catch (error) { state.drawError = error; status(message("drawingFailed", errorMessage(error)), true); return false; }
+  }
+  function table(parent, rows) {
+    const element = document.createElement("table");
+    for (const [key, value] of rows) {
+      const row = document.createElement("tr");
+      text(row, "td", key); text(row, "td", value); element.append(row);
+    }
+    parent.append(element);
+  }
+  function tensor(element) {
+    const t = child(element, "Tensor");
+    return t ? `${attr(t, "elementType")} [${children(t, "Dimension").map(d => attr(d, "value") || attr(d, "size") || attr(d, "symbol") || "?").join(" × ")}] ${attr(t, "layout")}`
+      : attr(element, "elementType") ? `${attr(element, "elementType")} [${attr(element, "shape").trim().split(/[,\s]+/).join(" × ")}] ${attr(element, "layout") || "dense"}` : "";
+  }
+  function currentResourcePlan() {
+    return state.plan ? child(state.plan.owners.get(state.contextId), "ResourcePlan") ||
+      state.plan.unitPlans.get(state.contextId) : null;
+  }
+  function planOverview(panel) {
+    if (!state.plan) return;
+    text(panel, "h3", t("planInfo"));
+    text(panel, "p", t(attr(state.plan.root, "schema") === "sharp-inference" ? "targetPlanNotice" : "planNotice"), "hint");
+    table(panel, Array.from(state.plan.root.attributes).map(a => [a.name, a.value]));
+    if (attr(state.plan.root, "schema") === "sharp-inference" && state.plan.kind !== "il") {
+      const slots = children(child(state.plan.root, "Slots"), "Slot").filter(slot => attr(slot, "scope") === "Local");
+      const slotIds = new Set(slots.map(slot => attr(slot, "id")));
+      const mappings = children(child(state.plan.root, "ResourcePlan"), "Map").filter(mapping => slotIds.has(attr(mapping, "slot")));
+      const sizes = { Byte: 1, Float16: 2, Float32: 4, Int32: 4, UInt32: 4 };
+      const bytes = slots.reduce((sum, slot) => sum + (sizes[attr(slot, "elementType")] || 0) *
+        attr(slot, "shape").split(",").reduce((count, dimension) => count * Number(dimension), 1), 0);
+      text(panel, "h3", t("resourcePlan"));
+      text(panel, "p", t("resourceBudget", mappings.filter(mapping => attr(mapping, "view") !== "true").length, slots.length, bytes));
+      const details = document.createElement("details");
+      text(details, "summary", t("plannedSlot"));
+      table(details, mappings.map(mapping => [attr(mapping, "resource"),
+        `${attr(mapping, "slot")} + ${attr(mapping, "byteOffset")} · ${tensor(mapping)}${attr(mapping, "view") === "true" ? " · View" : ""}`]));
+      panel.append(details);
+    }
+    const owner = state.plan.owners.get(state.contextId);
+    if (owner && owner.localName === "Unit")
+      table(panel, Array.from(owner.attributes).map(a => [a.name, a.value]));
+    const definition = owner?.localName === "Definition" ? owner : owner?.closest("Definition");
+    const views = children(child(definition, "LocalResources"), "Resource").filter(resource => attr(resource, "viewOf"));
+    if (views.length) {
+      const details = document.createElement("details");
+      text(details, "summary", `${t("staticViews")} · ${views.length}`);
+      table(details, views.map(view => [attr(view, "id"),
+        `${attr(view, "viewOf")} · ${tensor(view)} · ${attr(view, "binding")}`]));
+      panel.append(details);
+    }
+    const resourcePlan = currentResourcePlan();
+    if (resourcePlan) {
+      const slots = children(child(resourcePlan, "Slots"), "Slot");
+      const sizes = { Byte: 1, Float16: 2, Float32: 4, Int32: 4, UInt32: 4 };
+      const bytes = slots.reduce((sum, slot) => sum +
+        (sizes[attr(slot, "elementType")] || 0) * attr(slot, "shape").trim().split(/[,\s]+/).reduce((n, d) => n * Number(d), 1), 0);
+      text(panel, "h3", t("resourcePlan"));
+      text(panel, "p", t("resourceBudget", children(resourcePlan, "Map").length, slots.length, bytes));
+      const details = document.createElement("details");
+      text(details, "summary", t("plannedSlot"));
+      table(details, children(resourcePlan, "Map").map(mapping => [attr(mapping, "resource"), attr(mapping, "slot")]));
+      panel.append(details);
+    }
+    const defaults = child(state.plan.root, "Defaults");
+    if (defaults) {
+      const details = document.createElement("details");
+      text(details, "summary", t("planDefaults"));
+      table(details, Array.from(defaults.attributes).map(a => [a.name, a.value]));
+      panel.append(details);
+    }
+    const partitions = child(state.plan.root, "PartitionExample");
+    if (partitions && state.contextId === "root") {
+      text(panel, "h3", t("partitions"));
+      table(panel, Array.from(partitions.attributes).map(a => [a.name, a.value]));
+      for (const partition of children(partitions, "Partition")) {
+        text(panel, "p", t("partitionState", attr(partition, "id"), children(partition, "OwnsState").length));
+        text(panel, "p", children(partition, "CallRef").map(call => attr(call, "id")).join(" → "), "hint");
+      }
+      table(panel, children(partitions, "Connection").map(connection =>
+        [attr(connection, "resource"), `${attr(connection, "from")} → ${attr(connection, "to")} · ${attr(connection, "ready")}`]));
+    }
+  }
+  function overview() {
+    const panel = $("details"); panel.replaceChildren();
+    text(panel, "h2", $("scope").selectedOptions[0].textContent);
+    text(panel, "p", t("overviewClick"));
+    planOverview(panel);
+    if (state.package) {
+      text(panel, "h3", "GraphPackage");
+      table(panel, Array.from(state.package.root.attributes).map(a => [a.name, a.value]));
+      const target = child(state.package.root, "Target");
+      if (target) table(panel, [["backend", attr(target, "backend")]]);
+      for (const issue of state.package.issues) text(panel, "p", t("packageIssue", issue), "hint");
+      const graphId = state.contextId === "root" ? state.package.main : state.contextId.slice("@graph:".length);
+      const graph = state.package.graphs.get(graphId);
+      for (const element of [state.package.root, graph]) {
+        table(panel, children(child(element, "Metadata"), "Entry").map(entry => [attr(entry, "key"), attr(entry, "value")]));
+      }
+      const raw = text(panel, "details", "");
+      text(raw, "summary", t("rawXml"));
+      text(raw, "pre", new XMLSerializer().serializeToString(graph || state.package.root));
+    }
+    if (state.architectureView) {
+      text(panel, "p", t("overviewRegions"));
+      text(panel, "p", t("overviewMetadata"), "hint");
+    }
+    const model = child(state.root, "Model");
+    if (model) {
+      text(panel, "h3", t("model"));
+      table(panel, Array.from(model.attributes).map(a => [a.name, a.value]));
+      const dimensions = child(model, "Dimensions");
+      if (dimensions) table(panel, children(dimensions, "Dimension").map(d => [attr(d, "name"), attr(d, "size")]));
+    }
+    text(panel, "h3", t("tips"));
+    text(panel, "p", t("helpLayout"), "hint");
+    text(panel, "p", t("overviewReadable"), "hint");
+    text(panel, "p", t("overviewHistory"), "hint");
+    text(panel, "p", t("overviewControls"), "hint");
+    if (state.contextId !== "root" && !state.architectureView) text(panel, "p", t("templateHint"), "hint");
+  }
+  function select(node) {
+    state.selected = node;
+    state.selectedEdge = null;
+    for (const item of state.nodes) item.dom.classList.toggle("selected", item === node);
+    for (const edge of state.edges) edge.dom.classList.toggle("active", edge.from === node || edge.to === node);
+    highlightPorts(state.edges.filter(edge => edge.from === node || edge.to === node));
+    const panel = $("details"); panel.replaceChildren();
+    text(panel, "h2", node.displayName || node.id);
+    text(panel, "p", node.label, "badge");
+    if (node.drillTarget || node.definition) {
+      const button = text(panel, "button", node.unitKind ? t("inspectUnit", node.unitKind)
+        : node.drillTarget?.startsWith("@region:") ? t("expandRegion") : node.region ? t("viewOperators") : t("enterDefinition"));
+      button.addEventListener("click", () => enter(node));
+    }
+    if (node.operatorTarget && node.operatorTarget !== node.drillTarget) {
+      const button = text(panel, "button", t("viewAll"));
+      button.style.marginLeft = "6px";
+      button.addEventListener("click", () => navigate(node.operatorTarget));
+    }
+    if (node.nodeCount) text(panel, "p", t("descendants", node.nodeCount), "hint");
+    const metadata = node.metadata || child(node.element, "Architecture");
+    if (metadata) {
+      const description = child(metadata, "Description"), formula = child(metadata, "Formula");
+      if (description || formula) text(panel, "h3", t("descriptionFormula"));
+      if (description) text(panel, "p", description.textContent);
+      if (formula) text(panel, "pre", formula.textContent, "formula");
+      const ports = children(child(metadata, "Ports"), "Port");
+      if (ports.length) {
+        text(panel, "h3", t("boundaries"));
+        table(panel, ports.map(port => [attr(port, "name"), `${attr(port, "direction")} · ${attr(port, "resource")}`]));
+      }
+    }
+    const attributes = child(node.element, "Attributes");
+    if (attributes && attributes.children.length) {
+      text(panel, "h3", t("attributes"));
+      table(panel, children(attributes, "Attribute").map(a => [attr(a, "key") || attr(a, "name"), attr(a, "value")]));
+    }
+    const properties = Array.from(node.element.attributes).map(a => [a.name, a.value]);
+    if (node.path) properties.push(["region", node.path]);
+    table(panel, properties);
+    if (tensor(node.element)) text(panel, "p", tensor(node.element), "hint");
+    if (state.package) {
+      for (const name of ["Precision", "Implementation"]) {
+        const value = child(node.element, name);
+        if (value) {
+          text(panel, "h3", name);
+          table(panel, Array.from(value.attributes).map(attribute => [attribute.name, attribute.value]));
+        }
+      }
+      const sources = children(child(node.element, "Sources"), "Source");
+      if (sources.length) {
+        text(panel, "h3", "Sources");
+        table(panel, sources.map(source =>
+          [attr(source, "document"), `${attr(source, "graph")}/${attr(source, "node")}`]));
+      }
+    }
+    if (node.bindings.length) {
+      text(panel, "h3", t("bindings", node.bindings.length));
+      for (const binding of node.bindings) {
+        text(panel, "p", `${binding.port} · ${binding.access}`, "badge");
+        text(panel, "code", binding.resource);
+        if (state.package) table(panel, [["targetKind", binding.targetKind],
+          ["target", binding.target || "(current Graph)"], ["targetProperty", binding.targetProperty]]);
+        if (binding.sourceNode || binding.targetNode)
+          text(panel, "p", `${binding.sourceNode || t("boundaryInput")} → ${binding.targetNode || t("boundaryOutput")}`, "hint");
+        const resource = state.resources.get(binding.resource);
+        if (resource) {
+          text(panel, "p", `${attr(resource, "kind") || attr(resource, "resourceKind") || "Port"} · ${tensor(resource)}`, "hint");
+          if (state.package) table(panel, ["graphIO", "scope", "isState", "permission", "usage", "bindingKey", "category"]
+            .map(name => [name, attr(resource, name) || "—"]));
+        }
+        if (attr(resource, "viewOf"))
+          text(panel, "p", `${t("staticViews")}: ${attr(resource, "viewOf")} · ${attr(resource, "binding")}`, "hint");
+        const mapping = children(currentResourcePlan(), "Map").find(item => attr(item, "resource") === binding.resource);
+        if (mapping) text(panel, "p", `${t("plannedSlot")}: ${attr(mapping, "slot")}`, "hint");
+      }
+    }
+    text(panel, "h3", t("neighbors"));
+    const adjacent = state.edges.filter(edge => edge.from === node || edge.to === node);
+    if (!adjacent.length) text(panel, "p", t("noEdges"), "hint");
+    for (const edge of adjacent) {
+      const target = edge.from === node ? edge.to : edge.from;
+      const button = text(panel, "button", `${edge.from === node ? "→" : "←"} ${target.id}`);
+      button.style.margin = "3px";
+      button.addEventListener("click", () => { select(target); focusNode(target); });
+    }
+    const raw = document.createElement("details");
+    text(raw, "summary", t("rawXml"));
+    text(raw, "pre", new XMLSerializer().serializeToString(state.package?.originals.get(node.element) ||
+      state.plan?.originals.get(node.element) || node.element)); panel.append(raw);
+  }
+  function selectEdge(edge) {
+    state.selected = null;
+    state.selectedEdge = edge;
+    for (const node of state.nodes)
+      node.dom.classList.toggle("selected", node === edge.from || node === edge.to);
+    for (const item of state.edges) item.dom.classList.toggle("active", item === edge);
+    highlightPorts([edge]);
+    const panel = $("details"); panel.replaceChildren();
+    text(panel, "h2", t("edgeDetails"));
+    for (const [label, node] of [[t("source"), edge.from], [t("target"), edge.to]]) {
+      text(panel, "h3", label);
+      const button = text(panel, "button", node.id);
+      button.addEventListener("click", () => { select(node); focusNode(node); });
+      text(panel, "p", node.label, "hint");
+    }
+    text(panel, "h3", t("edgeBindings", edge.bindings.length));
+    for (const binding of edge.bindings) {
+      text(panel, "p", `${binding.port} · ${binding.access}`, "badge");
+      text(panel, "code", binding.resource);
+      const resource = state.resources.get(binding.resource);
+      if (resource) text(panel, "p", tensor(resource), "hint");
+    }
+  }
+  function enter(node) {
+    if (!node.drillTarget && !node.definition) return;
+    navigate(node.drillTarget || node.definition);
+  }
+  function highlightPorts(edges) {
+    const ports = new Set(edges.flatMap(edge => [edge.inputPort, edge.outputPort]));
+    for (const node of state.nodes)
+      for (const port of node.ports) port.dom.classList.toggle("active", ports.has(port));
+  }
+  function transform() {
+    $("world").setAttribute("transform", `translate(${state.x},${state.y}) scale(${state.scale})`);
+    $("zoom").textContent = `${state.scale < .01 ? (state.scale * 100).toFixed(2) : Math.round(state.scale * 100)}%`;
+    $("readability").textContent = state.scale < .85 ? t("smallText") : "";
+  }
+  function readable(centerSelection = true) {
+    const anchor = centerSelection ? state.selected || state.selectedEdge?.from : null;
+    if (anchor) { focusNode(anchor); return; }
+    const rect = $("canvas").getBoundingClientRect();
+    state.scale = 1;
+    state.x = Math.max(20, (rect.width - state.width) / 2) - (state.left || 0);
+    state.y = Math.max(20, (rect.height - state.height) / 2) - (state.top || 0);
+    transform();
+  }
+  function fit() {
+    const rect = $("canvas").getBoundingClientRect();
+    state.scale = Math.max(.0001, Math.min(1, (rect.width - 40) / state.width, (rect.height - 40) / state.height));
+    state.x = (rect.width - state.width * state.scale) / 2 - (state.left || 0) * state.scale;
+    state.y = (rect.height - state.height * state.scale) / 2 - (state.top || 0) * state.scale; transform();
+  }
+  function zoom(factor, x, y) {
+    if (state.renderBusy) return;
+    const next = Math.max(.0001, Math.min(3, state.scale * factor));
+    state.x = x - (x - state.x) * next / state.scale;
+    state.y = y - (y - state.y) * next / state.scale;
+    state.scale = next; transform();
+  }
+  function focusNode(node) {
+    const rect = $("canvas").getBoundingClientRect();
+    state.scale = 1; state.x = rect.width / 2 - node.x - node.width / 2; state.y = rect.height / 2 - node.y - node.height / 2;
+    transform();
+  }
+  function updateSearch(focus = true) {
+    const query = $("search").value.trim().toLocaleLowerCase();
+    state.matches = query ? state.nodes.filter(node => `${node.id} ${node.displayName || ""} ${node.label} ${node.path || ""} ${node.bindings.map(b => `${b.port} ${b.resource}`).join(" ")}`.toLocaleLowerCase().includes(query)) : [];
+    for (const node of state.nodes) node.dom.classList.toggle("match", state.matches.includes(node));
+    setRenderControlDisabled("next", !state.matches.length);
+    $("next").textContent = query ? t("nextCount", state.matches.length) : t("next");
+    state.matchIndex = -1;
+    if (focus && state.matches.length) nextMatch();
+  }
+  function nextMatch() {
+    if (!state.matches.length) return;
+    state.matchIndex = (state.matchIndex + 1) % state.matches.length;
+    const node = state.matches[state.matchIndex]; select(node); focusNode(node);
+  }
+  $("file").addEventListener("change", event => openFile(event.target.files[0]));
+  $("scope").addEventListener("change", () => navigate($("scope").value));
+  $("home").addEventListener("click", () => navigate("root"));
+  $("architecture").addEventListener("click", () => navigate(state.architectureKey));
+  $("back").addEventListener("click", () => travel(-1));
+  $("forward").addEventListener("click", () => travel(1));
+  document.addEventListener("keydown", event => {
+    if (!event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey &&
+        event.key.toLowerCase() === "f" && !$("readable").disabled && event.target instanceof Element &&
+        !event.target.closest("input, textarea, select") && !event.target.isContentEditable) {
+      event.preventDefault(); readable();
+    }
+    if (state.root && event.altKey && !event.ctrlKey && !event.metaKey &&
+        (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      event.preventDefault(); travel(event.key === "ArrowLeft" ? -1 : 1);
+    }
+  });
+  function redrawOptions() {
+    if (state.renderBusy) return;
+    const view = captureView(), rect = $("canvas").getBoundingClientRect();
+    const modeChanged = view.layoutPriority !== $("layout-priority").value;
+    const centerX = (rect.width / 2 - state.x) / state.scale;
+    const centerY = (rect.height / 2 - state.y) / state.scale;
+    const distance = node => Math.hypot(node.x + node.width / 2 - centerX, node.y + node.height / 2 - centerY);
+    const candidates = [...state.nodes].sort((a, b) => distance(a) - distance(b));
+    const preferred = state.selected || state.selectedEdge?.from;
+    if (preferred) candidates.unshift(preferred);
+    const anchors = candidates.map(node => ({ key: node.key,
+      x: state.x + (node.x + node.width / 2) * state.scale,
+      y: state.y + (node.y + node.height / 2) * state.scale }));
+    if (!render()) {
+      if (modeChanged) {
+        const failure = state.statusMessage;
+        restoreView(view); status(failure, true);
+      }
+      return;
+    }
+    state.scale = view.scale; state.x = view.x; state.y = view.y;
+    for (const anchor of anchors) {
+      const node = state.nodes.find(item => item.key === anchor.key);
+      if (!node) continue;
+      state.x = anchor.x - (node.x + node.width / 2) * state.scale;
+      state.y = anchor.y - (node.y + node.height / 2) * state.scale;
+      break;
+    }
+    transform();
+    const selected = state.nodes.find(node => node.key === view.selected);
+    if (selected) select(selected);
+    else if (view.selectedEdge) {
+      const edge = state.edges.find(item => item.from.key === view.selectedEdge.from &&
+        item.to.key === view.selectedEdge.to && item.role === view.selectedEdge.role &&
+        item.bindings[0].resource === view.selectedEdge.resource && item.bindings[0].port === view.selectedEdge.port);
+      if (edge) selectEdge(edge);
+    }
+    state.matchIndex = view.matchIndex;
+    $("details").scrollTop = view.detailsScroll;
+    if (modeChanged) {
+      if (state.historyIndex >= 0) state.history[state.historyIndex] = view;
+      state.history.splice(state.historyIndex + 1);
+      state.history.push(captureView()); state.historyIndex = state.history.length - 1;
+      updateNavigation();
+    }
+  }
+  $("layout-priority").addEventListener("change", redrawOptions);
+  $("collapse").addEventListener("change", redrawOptions);
+  $("states").addEventListener("change", redrawOptions);
+  $("weights").addEventListener("change", redrawOptions);
+  $("fit").addEventListener("click", fit);
+  $("layout").addEventListener("click", () => { state.positions.delete(state.layoutKey); render(); });
+  $("readable").addEventListener("click", () => readable());
+  $("search").addEventListener("input", () => updateSearch());
+  $("search").addEventListener("keydown", event => { if (event.key === "Enter") nextMatch(); });
+  $("next").addEventListener("click", nextMatch);
+  for (const [id, factor] of [["plus", 1.25], ["minus", .8]]) $(id).addEventListener("click", () => {
+    const rect = $("canvas").getBoundingClientRect(); zoom(factor, rect.width / 2, rect.height / 2);
+  });
+  $("canvas").addEventListener("wheel", event => {
+    if (!state.root) return;
+    event.preventDefault();
+    const rect = $("canvas").getBoundingClientRect();
+    zoom(Math.exp(-event.deltaY * .0015), event.clientX - rect.left, event.clientY - rect.top);
+  }, { passive: false });
+  let drag = null, suppressClick = false, routingFrame = null;
+  function startNodeDrag(event, node) {
+    if (event.button !== 0 || drag) return;
+    event.stopPropagation();
+    suppressClick = false;
+    drag = { node, pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+      startX: node.x, startY: node.y, scale: state.scale, moved: false, status: state.statusMessage };
+    node.dom.setPointerCapture(event.pointerId);
+  }
+  $("canvas").addEventListener("pointerdown", event => {
+    if (event.button !== 0 || drag) return;
+    suppressClick = false;
+    drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, startX: state.x, startY: state.y };
+    if (!event.target.closest(".node, .edge-link")) {
+      $("canvas").setPointerCapture(event.pointerId);
+      $("canvas").classList.add("dragging");
+    } else drag = null;
+  });
+  $("canvas").addEventListener("pointermove", event => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    if (drag.node) {
+      const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+      drag.moved = true; suppressClick = true;
+      const node = drag.node, x = drag.startX + dx / drag.scale, y = drag.startY + dy / drag.scale;
+      if (state.nodes.some(other => other !== node &&
+          x < other.x + other.width + 24 && x + node.width + 24 > other.x &&
+          y < other.y + other.height + 36 && y + node.height + 36 > other.y)) {
+        status(message("overlappingNodes"), true); return;
+      }
+      node.x = x; node.y = y; node.dom.classList.add("dragging");
+      node.dom.setAttribute("transform", `translate(${x},${y})`);
+      status(drag.status);
+      const positions = state.positions.get(state.layoutKey) || new Map();
+      positions.set(node.key, { x, y }); state.positions.set(state.layoutKey, positions);
+      if (routingFrame === null) routingFrame = requestAnimationFrame(() => {
+        routingFrame = null;
+        try { routeEdges(); } catch (error) { status(message("drawingFailed", errorMessage(error)), true); }
+      });
+      return;
+    }
+    state.x = drag.startX + event.clientX - drag.x; state.y = drag.startY + event.clientY - drag.y; transform();
+  });
+  const stopDrag = event => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    const target = drag.node?.dom || $("canvas");
+    drag.node?.dom.classList.remove("dragging");
+    const moved = drag.moved;
+    drag = null; $("canvas").classList.remove("dragging");
+    if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId);
+    if (moved) setTimeout(() => { suppressClick = false; }, 0);
+  };
+  $("canvas").addEventListener("pointerup", stopDrag);
+  $("canvas").addEventListener("pointercancel", stopDrag);
+  $("canvas").addEventListener("lostpointercapture", stopDrag);
+  $("viewport").addEventListener("dragover", event => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; });
+  $("viewport").addEventListener("drop", event => { event.preventDefault(); openFile(event.dataTransfer.files[0]); });
+  for (const button of document.querySelectorAll("[data-language]"))
+    button.addEventListener("click", () => setLanguage(button.dataset.language));
+  localizeStatic();
+  status(message("chooseFile"));
+
+})();
+</script>
+</body>
+</html>

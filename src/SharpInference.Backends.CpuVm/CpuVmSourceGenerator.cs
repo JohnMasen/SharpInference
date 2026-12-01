@@ -1,3 +1,4 @@
+using SharpInference.Graphs.Execution;
 using System.Text;
 using System.Text.Json;
 using SharpInference.Instructions;
@@ -13,7 +14,7 @@ internal sealed class CpuVmSourceGenerator
     private readonly StringBuilder code = new();
     private readonly Dictionary<string, string> methods;
     private readonly InstructionRegistry registry;
-    private readonly SourceInstructionRecorder recorder = new(InstructionTarget.Cpu);
+    private readonly SourceInstructionRecorder recorder = new(ExecutionTarget.Cpu);
     internal Dictionary<string, List<CpuVmAccess>> Accesses { get; } = new(StringComparer.Ordinal);
     internal Dictionary<string, CpuVmCallFrame> Frames { get; } = new(StringComparer.Ordinal);
     internal IReadOnlyList<System.Reflection.Assembly> References => recorder.References;
@@ -21,7 +22,15 @@ internal sealed class CpuVmSourceGenerator
     internal CpuVmSourceGenerator(VmProgram program, InstructionRegistry registry, VmProgram? contracts = null)
     {
         VmProgramValidator.Validate(program);
-        if (program.Target != VmTarget.Cpu) throw new NotSupportedException("CPU VM requires a CPU program.");
+        if (program.Target != VmTarget.Cpu)
+        {
+            throw new NotSupportedException("CPU VM requires a CPU program.");
+        }
+        if (program.Definitions.Any(definition => definition.Kind == VmDefinitionKind.Kernel))
+        {
+            throw new NotSupportedException("CPU VM does not support kernel definitions.");
+        }
+
         this.program = program;
         this.contracts = contracts ?? program;
         this.registry = registry;
@@ -29,7 +38,12 @@ internal sealed class CpuVmSourceGenerator
             .ToDictionary(item => item.Id, item => item.Name);
         foreach (var tensor in program.Slots.Select(slot => slot.Tensor)
                      .Concat(program.Definitions.SelectMany(definition => definition.Parameters.Select(parameter => parameter.Tensor))))
-            if (tensor.ByteLength > int.MaxValue) throw new NotSupportedException("CPU spans require Int32-sized tensors.");
+        {
+            if (tensor.ByteLength > int.MaxValue)
+            {
+                throw new NotSupportedException("CPU spans require Int32-sized tensors.");
+            }
+        }
     }
 
     internal string Generate()
@@ -47,8 +61,15 @@ internal sealed class CpuVmSourceGenerator
                 {
                     code.AppendLine($"{methods[call.Definition]}(context, frame.GetCall({callIndex++}));");
                 }
-                else if (node.Instruction is VmOperator operation) Emit(definition, node, operation);
-                else throw new NotSupportedException($"Unsupported CPU instruction at '{definition.Id}/{node.Id}'.");
+                else if (node.Instruction is VmOperator operation)
+                {
+                    Emit(definition, node, operation);
+                }
+                else
+                {
+                    throw new NotSupportedException($"Unsupported CPU instruction at '{definition.Id}/{node.Id}'.");
+                }
+
                 code.AppendLine("#line default");
             }
             code.AppendLine("}");
@@ -64,7 +85,11 @@ internal sealed class CpuVmSourceGenerator
             Accesses.Add(entry.Name, accesses);
         }
         code.AppendLine("default: throw new ArgumentException(\"Unknown CPU VM entry.\", nameof(entry)); } }");
-        foreach (var helper in recorder.Helpers) code.AppendLine(helper.Source);
+        foreach (var helper in recorder.Helpers)
+        {
+            code.AppendLine(helper.Source);
+        }
+
         code.AppendLine("}");
         return code.ToString();
     }
@@ -76,25 +101,27 @@ internal sealed class CpuVmSourceGenerator
 
     private void Emit(VmDefinition definition, VmNode node, VmOperator operation)
     {
-        var instruction=registry.Resolve(operation.InstructionCollectionId,operation.InstructionName,InstructionTarget.Cpu);
+        var instruction = registry.Resolve(operation.InstructionCollectionId, operation.InstructionName, ExecutionTarget.Cpu);
         var contract = (VmOperator)contracts.Definitions.Single(value => value.Id == definition.Id)
             .Nodes.Single(value => value.Id == node.Id).Instruction;
-        var parameters=VmInstructionParameters.Create(operation,definition.Parameters,p =>
+        var parameters = VmInstructionParameters.Create(operation, definition.Parameters, p =>
         {
-            var index=definition.Parameters.ToList().FindIndex(value=>value.Name==p.Name);
-            var method=p.Access==VmAccess.ReadOnly?"Read":"Write";
-            return ($"frame.{method}(context, {index}, 0, {p.Tensor.ByteLength})","0");
+            var index = definition.Parameters.ToList().FindIndex(value => value.Name == p.Name);
+            var method = p.Access == VmAccess.ReadOnly ? "Read" : "Write";
+            return ($"frame.{method}(context, {index}, 0, {p.Tensor.ByteLength})", "0");
         });
         parameters = parameters.Select(parameter => parameter is InstructionTensorParameter tensor
             ? tensor with
             {
                 Expression = View(definition, new VmArgument(tensor.Name, tensor.Source), definition.Parameters.Single(p => p.Name == tensor.Source).Tensor,
-                    contract.ParameterAccesses[tensor.Name] != GraphResourceAccess.Read),
+                    contract.ParameterAccesses[tensor.Name] != ResourceAccess.Read),
             } : parameter).ToArray();
         var start = recorder.Recordings.Count;
-        instruction.Invoke(recorder,parameters,operation.Precision,operation.ExecutionConfiguration);
+        instruction.Invoke(recorder, parameters, operation.Precision, operation.ExecutionConfiguration);
         foreach (var recording in recorder.Recordings.Skip(start))
+        {
             code.AppendLine(recording.Source);
+        }
     }
 
     private CpuVmCallFrame Expand(VmDefinition definition, Dictionary<string, (int Slot, int Offset)> bindings, List<CpuVmAccess> accesses)
@@ -121,13 +148,20 @@ internal sealed class CpuVmSourceGenerator
                         Offset: checked(bindings[a.Source].Offset + (int)a.ByteOffset),
                         Length: checked((int)tensor.ByteLength));
                 }).ToArray();
-                foreach (var output in views.Where(v => v.Access != GraphResourceAccess.Read))
-                    foreach (var input in views.Where(v => v.Access != GraphResourceAccess.Write && v.Name != output.Name))
+                foreach (var output in views.Where(v => v.Access != ResourceAccess.Read))
+                {
+                    foreach (var input in views.Where(v => v.Access != ResourceAccess.Write && v.Name != output.Name))
+                    {
                         if (input.Slot == output.Slot && input.Offset < output.Offset + output.Length && output.Offset < input.Offset + input.Length)
+                        {
                             throw new InvalidDataException($"Overlapping input/output at '{definition.Id}/{node.Id}'.");
-                accesses.AddRange(views.Where(v => v.Access != GraphResourceAccess.Write)
+                        }
+                    }
+                }
+
+                accesses.AddRange(views.Where(v => v.Access != ResourceAccess.Write)
                     .Select(v => new CpuVmAccess(v.Slot, v.Offset, v.Length, false)));
-                accesses.AddRange(views.Where(v => v.Access != GraphResourceAccess.Read)
+                accesses.AddRange(views.Where(v => v.Access != ResourceAccess.Read)
                     .Select(v => new CpuVmAccess(v.Slot, v.Offset, v.Length, true)));
             }
 
